@@ -77,8 +77,6 @@ No_Free_Rider_Zone/
 | **C — Frontend Core** | 지갑, 체인 계층, 프로젝트 생성·참여·상세 | `frontend/src/lib/solana/**`, `app/page.tsx`, `app/projects/{page.tsx,new/**}`, `app/projects/[address]/page.tsx`, `components/ui/**`, `frontend/package.json` |
 | **D — Frontend Experience & Delivery** | 태스크 보드·검토 화면, 디자인, 배포, README, 데모 | `app/projects/[address]/tasks/**`, `components/{project,task}/**`, `globals.css`의 `@theme` 토큰, `public/**`, `scripts/deploy-devnet.sh`, `README.md` |
 
-> 머지 승인권자는 역할과 관계없이 **<TODO: GitHub ID> 한 명**이다 (`.github/CODEOWNERS`).
-
 **규칙**
 - 남의 소유 파일은 수정하지 않는다. 필요하면 소유자에게 요청하거나, PR에 소유자를 리뷰어로 지정한다.
 - **공유 파일**(★ 표시 + `CLAUDE.md`, `Cargo.lock`, `pnpm-lock.yaml`)은 §5 절차를 따른다.
@@ -97,7 +95,8 @@ No_Free_Rider_Zone/
 - 커밋 메시지: Conventional Commits. `feat(program): add review_task payout`
 - PR
   - **Squash merge**만 사용. PR 제목이 곧 main의 커밋 메시지.
-  - 모든 PR: CI 통과 + **승인권자 승인** → 머지. 다른 팀원 리뷰는 권장하지만 머지 조건은 아니다.
+  - 모든 PR: **CI 통과 + 팀원 아무나 1명 승인 → 작성자가 머지.** 별도 승인권자는 없다. 브랜치·PR은 main에 넣기 전에 빌드·테스트 오류를 확인하는 용도다.
+  - 머지 후 main이 깨지면 머지한 사람이 즉시 고치거나 revert한다.
   - 공유 파일을 바꾼 PR은 관련 영역 담당자도 리뷰어로 지정한다.
   - PR 템플릿(`.github/pull_request_template.md`)의 체크리스트를 채운다.
 - 충돌이 나면 **나중에 머지하는 사람**이 rebase로 해결한다. 남의 코드를 지워서 해결하지 않는다.
@@ -109,7 +108,7 @@ No_Free_Rider_Zone/
 1. instruction 이름·인자·계정 목록, 계정 구조체 필드, 이벤트, 에러 코드를 바꾸려면 **하나의 PR에서 함께** 수정한다:
    `docs/INTERFACE.md` + `anchor/.../src/{lib,state,errors,events,constants}.rs` 중 해당 파일 + `frontend/src/lib/solana/{types.ts,mock.ts}` + (빌드 가능하면) `scripts/sync-idl.sh`로 갱신한 `idl/`
 2. PR 제목에 `[interface]` 접두어를 붙이고 팀 채널에 공지한다.
-3. A·B 중 1명과 C가 리뷰한 뒤 승인권자 승인으로 머지한다.
+3. 프로그램 쪽(A·B 중 1명)과 프런트 쪽(C)이 모두 확인한 뒤 머지한다. 양쪽 코드가 같이 바뀌므로 이 경우만 2명 확인.
 4. 추가(필드·instruction·에러 신규)는 언제든 가능. **삭제·이름 변경은 11/27 00:00 KST 이후 금지.**
 5. `Project`/`Task` 계정의 필드 순서·크기를 바꾸면 이미 devnet에 만든 계정을 읽을 수 없다. PR 설명에 `state-breaking`을 적는다 (`anchor/CLAUDE.md` 배포 참고).
 
