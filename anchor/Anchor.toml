@@ -1,0 +1,24 @@
+# 소유자: A
+# 프로그램 ID는 뼈대용 임시값이다. D가 devnet 배포 키페어를 만든 뒤 `anchor keys sync`로 갱신한다.
+
+[toolchain]
+anchor_version = "1.2.2"
+solana_version = "4.1.2"
+package_manager = "pnpm"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+no_free_rider = "JCLEuVdKYJhWCgpbRYhN1NLpKaJvFdZRi5zxM5Ma7KGp"
+
+[programs.devnet]
+no_free_rider = "JCLEuVdKYJhWCgpbRYhN1NLpKaJvFdZRi5zxM5Ma7KGp"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test -p no_free_rider"

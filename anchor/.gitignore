@@ -1,0 +1,6 @@
+target/
+.anchor/
+test-ledger/
+node_modules/
+# 프로그램 키페어는 커밋 금지 (D가 따로 보관)
+*-keypair.json

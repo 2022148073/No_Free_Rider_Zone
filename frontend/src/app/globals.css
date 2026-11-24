@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+/* 디자인 토큰. 색은 여기서만 정의하고 컴포넌트는 bg-canvas, text-ink 같은 유틸리티로 쓴다.
+   토큰 추가·변경: D. 아래 값은 뼈대용 기본값이다. */
+@theme inline {
+  --color-canvas: #f7f7f5;
+  --color-surface: #ffffff;
+  --color-line: #e4e4e0;
+  --color-ink: #1a1a19;
+  --color-ink-muted: #6b6b66;
+  --color-brand: #2f6bff;
+  --color-brand-hover: #1f56e0;
+  /* bg-brand 위 글자 */
+  --color-on-brand: #ffffff;
+
+  /* 상태 색 */
+  --color-success: #1f9d55;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}

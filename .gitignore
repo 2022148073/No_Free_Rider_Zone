@@ -1,0 +1,17 @@
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Anchor / Rust
+anchor/target/
+anchor/.anchor/
+anchor/test-ledger/
+
+# 키페어·비밀 (절대 커밋 금지)
+*-keypair.json
+id.json
+.env
+.env.*
+!.env.example
+*.pem

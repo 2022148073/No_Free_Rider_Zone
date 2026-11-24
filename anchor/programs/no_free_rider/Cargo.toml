@@ -1,0 +1,30 @@
+# 소유자: A (crate 추가는 A만 머지)
+[package]
+name = "no_free_rider"
+version = "0.1.0"
+description = "No Free Rider Zone: team project deposit escrow"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "no_free_rider"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+anchor-debug = []
+custom-heap = []
+custom-panic = []
+
+[dependencies]
+anchor-lang = "1.2.2"
+
+[dev-dependencies]
+litesvm = "0.15"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
