@@ -4,9 +4,9 @@
 
 루트 `CLAUDE.md`와 `docs/INTERFACE.md`를 먼저 읽는다. 여기는 프런트 영역에만 해당하는 규칙이다.
 
-## 현재 상태: 화면 목업 (지갑·체인 미연결)
+## 현재 상태: 지갑 연결은 실제, 데이터는 목업
 
-S1~S16 화면은 HTML 시안을 그대로 옮겼고, **모든 데이터는 `src/lib/app/`의 목업 저장소**에서 온다. 실제 지갑·Solana 프로그램은 연결하지 않는다.
+S1~S16 화면은 HTML 시안을 그대로 옮겼다. **S1의 지갑 연결은 실제 Solana 지갑**으로 하고(아래 "지갑 연결"), **화면 데이터는 아직 `src/lib/app/`의 목업 저장소**에서 온다. Solana 프로그램은 아직 연결하지 않는다.
 
 **주의: 시안의 규칙은 `docs/INTERFACE.md` v0.1과 다르다.** 실연결 전에 팀이 어느 쪽으로 맞출지 정해야 한다 (루트 §5 `[interface]` 절차).
 
@@ -76,6 +76,18 @@ Solana 실연결용 계층(`src/lib/solana/`)은 뼈대만 있고 지금은 쓰�
 - 스타일은 Tailwind 유틸리티. 색은 `globals.css`의 `@theme` 토큰(`bg-card`, `bg-subcard`, `border-line`, `text-ink`, `text-ink-muted`, `bg-brand-soft`, `text-brand-ink`, `bg-success-soft` …)만 쓰고 hex를 직접 쓰지 않는다. 버튼·입력은 `components/ui/styles.ts`의 `btn.*`, `input`, `label`.
 - 패키지 추가는 C만 머지한다 (`pnpm-lock.yaml` 충돌 방지). 다른 사람은 PR에 필요한 패키지를 적어 요청한다.
 
+## 지갑 연결 (S1)
+
+- `app/layout.tsx` → `components/Providers.tsx` → `@/lib/solana`의 `NfrzProvider`(ConnectionProvider + WalletProvider `autoConnect` + WalletModalProvider). 지갑 오류는 `notify()` 알림으로 보여 준다.
+- 지갑은 **Wallet Standard 자동 감지**라 Phantom·Solflare·Backpack 등 브라우저 지갑이 별도 등록 없이 모달에 뜬다. 클러스터는 devnet(`NEXT_PUBLIC_RPC_URL`).
+- 화면은 `useWalletConnection()`(`@/lib/solana`)만 쓴다: `address`, `connected`, `connecting`, `walletName`, `openModal()`, `disconnect()`.
+- 흐름: **Connect wallet** → 지갑 선택 모달 → 지갑에서 승인 → `actions.connect(주소)`로 세션 시작 → S2. 새로고침하면 마지막 지갑에 자동 재연결된다. 이미 연결돼 있으면 버튼이 "Continue as 7xK2...9fQ"로 바뀐다.
+- **Explore with a demo wallet**: 지갑 없이 목업 세션으로 들어간다 (심사·시연용). `NEXT_PUBLIC_DEMO_WALLET=false`면 숨긴다.
+- `AppShell`이 실제 지갑 세션을 동기화한다: 지갑 앱에서 계정을 바꾸면 세션 주소도 바뀌고, 지갑 쪽에서 연결을 끊으면 S1로 돌아간다. 사이드바 지갑 메뉴의 Disconnect는 세션과 지갑 연결을 모두 끊는다.
+- **데이터상 "나"는 어떤 지갑으로 연결해도 시드의 Minji(`ME`)다.** 화면에 보이는 지갑 주소만 실제 주소다. 프로그램 연동 단계에서 `ME` 대신 연결된 주소를 쓰도록 바꾼다.
+- 서명 기반 로그인(Sign-In With Solana)은 하지 않는다. 백엔드가 없고, 온체인 동작은 어차피 지갑 서명이 필요하기 때문이다.
+- **알려진 dev 한계**: `pnpm dev`에서는 지갑 앱 쪽에서 연결을 끊어도 감지되지 않을 수 있다. React StrictMode가 dev에서 effect를 두 번 돌리면서 wallet-adapter의 지갑 이벤트 구독이 해제되는 것으로 보인다. 프로덕션 빌드(`pnpm build && pnpm start`)에서는 정상 동작하는 것을 e2e로 확인했다.
+
 ## 개발·테스트
 
 ```bash
@@ -83,9 +95,11 @@ pnpm dev                       # http://localhost:3000 → Connect wallet (목�
 pnpm lint && pnpm build        # PR 전 필수
 pnpm test                      # Vitest: rules.ts 계산 + store.ts 상태 전이(S4→S16)
 pnpm exec playwright install chromium   # e2e 최초 1회
-pnpm test:e2e                  # Playwright: S1→S16 전체 클릭 흐름 (build 후 3100 포트로 띄움)
+pnpm test:e2e                  # Playwright 전체 (build 후 3100 포트로 띄움)
+E2E_BASE_URL=http://localhost:3000 pnpm test:e2e e2e/wallet-connect.spec.ts   # 이미 띄운 서버로 특정 spec만
 ```
 
+- `e2e/wallet-connect.spec.ts`는 Wallet Standard 규약대로 가짜 지갑("E2E Wallet")을 페이지에 등록해, 확장 프로그램 없이 실제 연결 흐름(모달 → 선택 → 승인/거절 → 재연결 → 끊기)을 검증한다. 나머지 spec은 **Explore with a demo wallet**으로 들어간다.
 - 데모 데이터는 브라우저 `localStorage`(`nfrz-demo-state`)에 저장된다. 처음 상태로 돌리려면 사이드바 하단 지갑 메뉴 → **Reset demo data**.
 - 시드 구조를 바꾸면 `seed.ts`의 `DEMO_VERSION`을 올린다. 브라우저에 저장된 예전 상태가 자동으로 버려진다.
 
@@ -117,4 +131,4 @@ pnpm test:e2e                  # Playwright: S1→S16 전체 클릭 흐름 (buil
 
 1. 위 "시안 vs INTERFACE" 차이를 팀이 결정하고 `[interface]` PR로 INTERFACE.md·프로그램을 맞춘다.
 2. `src/lib/app/store.ts`의 `actions.*`를 `src/lib/solana`의 `NfrzApi` 호출로 바꾸고(목업은 `NEXT_PUBLIC_USE_MOCK=true`일 때만), 오프체인 데이터(업무 스타일·AI 초안·증빙)는 저장 위치를 정한다.
-3. `app/layout.tsx`에서 `NfrzProvider`로 감싸고 S1을 실제 지갑 연결로 바꾼다. `@anchor-lang/core`가 브라우저에서 `Buffer`를 요구하면 `buffer` 폴리필을 추가한다.
+3. ~~S1 실제 지갑 연결~~ (완료). 데이터의 "나"를 `ME` 대신 연결된 지갑 주소로 바꾼다. `@anchor-lang/core`가 브라우저에서 `Buffer`를 요구하면 `buffer` 폴리필을 추가한다.

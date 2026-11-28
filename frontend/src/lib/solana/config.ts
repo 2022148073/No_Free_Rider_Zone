@@ -11,3 +11,6 @@ export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true";
 export function explorerUrl(kind: "tx" | "address", value: string): string {
   return `https://explorer.solana.com/${kind}/${value}?cluster=${CLUSTER}`;
 }
+
+/** S1에 "지갑 없이 데모로 둘러보기"를 보여 줄지. 기본 켜짐, "false"면 숨김 (제출·시연용 빌드에서 선택) */
+export const DEMO_WALLET_ENABLED = process.env.NEXT_PUBLIC_DEMO_WALLET !== "false";

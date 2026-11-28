@@ -1,24 +1,39 @@
 "use client";
 
-// S2~S16 공통 틀: 왼쪽 사이드바 + 상단 바. 목업 지갑이 연결되지 않았으면 S1로 보낸다. 소유자: C
+// S2~S16 공통 틀: 왼쪽 사이드바 + 상단 바. 세션(지갑 연결 또는 데모 지갑)이 없으면 S1로 보낸다. 소유자: C
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/Badges";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { btn, cn, sectionLabel } from "@/components/ui/styles";
 import { actions, ME, needsMyReview, notify, routes, shortWallet, useDemo, type DemoState, type ProjectFilter } from "@/lib/app";
+import { useWalletConnection } from "@/lib/solana";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const state = useDemo();
   const router = useRouter();
+  const wallet = useWalletConnection();
+  const wasConnected = useRef(false);
 
   useEffect(() => {
     if (state && !state.wallet) router.replace(routes.connect);
   }, [state, router]);
+
+  // 실제 지갑 세션 동기화 (데모 지갑 세션은 건드리지 않는다)
+  // - 지갑 앱에서 계정을 바꾸면 세션 주소도 바꾼다
+  // - 지갑 쪽에서 연결을 끊으면(연결됨 → 끊김) 세션을 끝내고 S1로 돌아간다
+  const session = state?.wallet ?? null;
+  useEffect(() => {
+    if (session && session !== ME.wallet) {
+      if (wallet.connected && wallet.address && wallet.address !== session) actions.connect(wallet.address);
+      if (wasConnected.current && !wallet.connected && !wallet.connecting) actions.disconnect();
+    }
+    wasConnected.current = wallet.connected;
+  }, [session, wallet.connected, wallet.connecting, wallet.address]);
 
   if (!state || !state.wallet) return <p className="p-12 text-center text-ink-muted">Loading…</p>;
 
@@ -44,6 +59,7 @@ function notificationCount(state: DemoState): number {
 
 function Sidebar({ state }: { state: DemoState }) {
   const router = useRouter();
+  const wallet = useWalletConnection();
   const [howOpen, setHowOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const count = notificationCount(state);
@@ -115,7 +131,7 @@ function Sidebar({ state }: { state: DemoState }) {
             </span>
             <span>
               {shortWallet(state.wallet ?? "")}
-              <small className="mt-0.5 block text-[11px] text-ink-muted">Connected wallet (mock)</small>
+              <small className="mt-0.5 block text-[11px] text-ink-muted">{state.wallet === ME.wallet ? "Demo wallet" : `Connected · ${wallet.walletName ?? "wallet"}`}</small>
             </span>
             <span className="ml-auto text-ink-muted">
               <Icon name="chevron" className="size-4" />
@@ -141,6 +157,7 @@ function Sidebar({ state }: { state: DemoState }) {
                 onClick={() => {
                   setMenuOpen(false);
                   actions.disconnect();
+                  void wallet.disconnect();
                 }}
               >
                 Disconnect
@@ -193,7 +210,7 @@ function TopbarFrame({ title, state }: { title: string; state: DemoState }) {
       <h1 className="mr-auto whitespace-nowrap text-xl font-semibold max-[680px]:text-base">{title}</h1>
       <span className="flex items-center gap-2 rounded-md bg-success-soft px-2.5 py-1.5 text-[11px] text-success-ink">
         <span className="size-1.5 rounded-full bg-success" />
-        Devnet · mock
+        Devnet · mock data
       </span>
       <Link href={routes.notifications} aria-label={`${count} notifications`} className="relative grid h-[34px] w-7 place-items-center text-ink-muted max-[680px]:hidden">
         <Icon name="bell" />

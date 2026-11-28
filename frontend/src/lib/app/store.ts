@@ -238,8 +238,12 @@ export interface CreateProjectInput {
 }
 
 export const actions = {
-  connect() {
-    update((s) => void (s.wallet = ME.wallet));
+  /**
+   * 세션 시작. address = 실제 지갑 주소(S1에서 지갑 연결) 또는 생략 시 데모 지갑.
+   * 화면 데이터의 "나"는 지갑과 관계없이 시드의 Minji(ME)다 — 체인 연동 전까지 목업 데이터를 그대로 쓰기 위함.
+   */
+  connect(address: string = ME.wallet) {
+    update((s) => void (s.wallet = address));
   },
 
   disconnect() {

@@ -10,7 +10,7 @@ import { Avatar } from "@/components/ui/Badges";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { btn, card, cn } from "@/components/ui/styles";
-import { actions, ME, notify, poolUnits, routes, settlementResults, shortWallet, usdc, type Project } from "@/lib/app";
+import { actions, ME, notify, poolUnits, routes, settlementResults, shortWallet, usdc, useDemo, type Project } from "@/lib/app";
 
 export function S15Settlement() {
   return <ProjectGate allowed={["settled"]}>{(p) => <Settlement project={p} />}</ProjectGate>;
@@ -18,6 +18,8 @@ export function S15Settlement() {
 
 function Settlement({ project: p }: { project: Project }) {
   const [claimOpen, setClaimOpen] = useState(false);
+  /** 정산금을 받을 지갑 = 현재 세션 지갑 (실제 지갑 또는 데모 지갑) */
+  const session = useDemo()?.wallet ?? null;
   const results = settlementResults(p);
   const mine = results.find((r) => r.wallet === ME.wallet);
   const claimed = !!p.members.find((m) => m.wallet === ME.wallet)?.claimed;
@@ -127,7 +129,7 @@ function Settlement({ project: p }: { project: Project }) {
         </p>
         <div className="my-[18px] flex justify-between gap-2 rounded-lg bg-panel p-3.5 text-[13px]">
           <span>Connected wallet</span>
-          <strong>{shortWallet(ME.wallet)}</strong>
+          <strong>{shortWallet(session ?? ME.wallet)}</strong>
         </div>
         <p className="text-xs leading-relaxed text-ink-dim">Mock mode · confirmation does not execute a blockchain transaction.</p>
         <div className="mt-5 flex gap-2.5 [&>*]:flex-1">
