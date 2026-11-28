@@ -1,5 +1,10 @@
 // 목업 상태 전이를 S4 → S16 순서로 검증한다 (localStorage가 없는 node 환경에서는 메모리로 동작).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// 이 파일은 목업 모드(실제 지갑도 목업 데이터) 동작을 검증한다. 서비스 모드는 src/server 테스트에서 따로 본다
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_USE_MOCK = "true";
+});
 
 import { USDC } from "./format";
 import { needsMyReview, settlementResults } from "./rules";

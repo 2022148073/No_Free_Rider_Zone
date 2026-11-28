@@ -77,11 +77,13 @@ export interface WalletConnection {
   /** 지갑 선택 모달 열기. 지갑을 고르면 autoConnect로 연결된다 */
   openModal: () => void;
   disconnect: () => Promise<void>;
+  /** 메시지 서명 (서버 로그인용). 지원하지 않는 지갑이면 undefined */
+  signMessage: ((message: Uint8Array) => Promise<Uint8Array>) | undefined;
 }
 
 /** 화면에서 쓰는 지갑 연결 상태 */
 export function useWalletConnection(): WalletConnection {
-  const { publicKey, connected, connecting, wallet, disconnect } = useWallet();
+  const { publicKey, connected, connecting, wallet, disconnect, signMessage } = useWallet();
   const { setVisible } = useWalletModal();
   const openModal = useCallback(() => setVisible(true), [setVisible]);
   const safeDisconnect = useCallback(async () => {
@@ -101,6 +103,7 @@ export function useWalletConnection(): WalletConnection {
     accountLabel: standardAccountLabel(wallet?.adapter, address),
     openModal,
     disconnect: safeDisconnect,
+    signMessage,
   };
 }
 

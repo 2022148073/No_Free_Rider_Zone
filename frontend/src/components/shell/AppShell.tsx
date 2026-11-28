@@ -7,11 +7,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DisplayNameDialog } from "@/components/shell/DisplayNameDialog";
+import { SignInDialog, useServiceAuth } from "@/components/shell/ServiceAuth";
 import { Toaster } from "@/components/ui/Badges";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { btn, cn, sectionLabel } from "@/components/ui/styles";
-import { actions, ME, needsDisplayName, needsMyReview, notify, routes, sessionName, shortWallet, useDemo, type DemoState, type ProjectFilter } from "@/lib/app";
+import { actions, DEMO_WALLET, isServiceSession, ME, needsDisplayName, needsMyReview, notify, routes, sessionName, shortWallet, useDemo, type DemoState, type ProjectFilter } from "@/lib/app";
+import { signOut } from "@/lib/backend/auth";
 import { useWalletConnection } from "@/lib/solana";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -21,7 +23,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const wasConnected = useRef(false);
 
   useEffect(() => {
-    if (state && !state.wallet) router.replace(routes.connect);
+    if (!state || state.wallet) return;
+    // 초대 링크로 들어왔으면 지갑 연결 후 다시 돌아온다
+    const path = window.location.pathname;
+    router.replace(path.startsWith("/invite/") ? `${routes.connect}?next=${encodeURIComponent(path)}` : routes.connect);
   }, [state, router]);
 
   // 실제 지갑 세션 동기화 (데모 지갑 세션은 건드리지 않는다)
@@ -29,7 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // - 지갑 쪽에서 연결을 끊으면(연결됨 → 끊김) 세션을 끝내고 S1로 돌아간다
   const session = state?.wallet ?? null;
   useEffect(() => {
-    if (session && session !== ME.wallet) {
+    if (session && session !== DEMO_WALLET) {
       if (wallet.connected && wallet.address && wallet.address !== session) actions.connect(wallet.address);
       if (wasConnected.current && !wallet.connected && !wallet.connecting) actions.disconnect();
     }
@@ -37,6 +42,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [session, wallet.connected, wallet.connecting, wallet.address]);
 
   if (!state || !state.wallet) return <p className="p-12 text-center text-ink-muted">Loading…</p>;
+  return (
+    <ShellBody state={state} wallet={wallet}>
+      {children}
+    </ShellBody>
+  );
+}
+
+function ShellBody({ state, wallet, children }: { state: DemoState; wallet: ReturnType<typeof useWalletConnection>; children: ReactNode }) {
+  const auth = useServiceAuth(state);
+  const disconnect = () => {
+    actions.disconnect();
+    void wallet.disconnect();
+    if (auth) void signOut();
+  };
+  // 서비스 모드: 서버 로그인이 끝난 뒤에 이름을 묻는다 (서버에 이미 이름이 있으면 묻지 않는다)
+  const askName = needsDisplayName(state) && (!auth || auth.kind === "signed-in" || auth.kind === "unavailable");
 
   return (
     <div className="grid min-h-dvh grid-cols-[240px_minmax(0,1fr)] max-[680px]:block print:block">
@@ -49,17 +70,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <Toaster />
       {/* 처음 연결한 실제 지갑이면 표시 이름부터 정한다 */}
-      {needsDisplayName(state) && (
-        <DisplayNameDialog
-          key={state.wallet}
-          address={state.wallet}
-          suggested={wallet.accountLabel}
-          onDisconnect={() => {
-            actions.disconnect();
-            void wallet.disconnect();
-          }}
-        />
-      )}
+      {auth && (auth.kind === "needs-signature" || auth.kind === "signing") && <SignInDialog status={auth} onDisconnect={disconnect} />}
+      {askName && <DisplayNameDialog key={state.wallet} address={state.wallet!} suggested={wallet.accountLabel} onDisconnect={disconnect} />}
     </div>
   );
 }
@@ -147,7 +159,7 @@ function Sidebar({ state }: { state: DemoState }) {
                 {sessionName(state)}
               </span>
               <small className="mt-0.5 block text-[11px] text-ink-muted">
-                {state.wallet === ME.wallet ? "Demo wallet" : `Connected · ${wallet.walletName ?? "wallet"}`} · {shortWallet(state.wallet ?? "")}
+                {state.wallet === DEMO_WALLET ? "Demo wallet" : `Connected · ${wallet.walletName ?? "wallet"}`} · {shortWallet(state.wallet ?? "")}
               </small>
             </span>
             <span className="ml-auto text-ink-muted">
@@ -156,18 +168,20 @@ function Sidebar({ state }: { state: DemoState }) {
           </button>
           {menuOpen && (
             <div className="absolute bottom-full left-3 right-3 mb-1 rounded-lg border border-line bg-input p-1.5 shadow-xl">
-              <button
-                type="button"
-                className="block w-full rounded-md p-2 text-left text-xs hover:bg-brand-soft"
-                onClick={() => {
-                  setMenuOpen(false);
-                  actions.reset();
-                  notify("Demo data reset.");
-                  router.push(routes.projects);
-                }}
-              >
-                Reset demo data
-              </button>
+              {!isServiceSession(state) && (
+                <button
+                  type="button"
+                  className="block w-full rounded-md p-2 text-left text-xs hover:bg-brand-soft"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    actions.reset();
+                    notify("Demo data reset.");
+                    router.push(routes.projects);
+                  }}
+                >
+                  Reset demo data
+                </button>
+              )}
               <button
                 type="button"
                 className="block w-full rounded-md p-2 text-left text-xs hover:bg-brand-soft"
@@ -175,6 +189,7 @@ function Sidebar({ state }: { state: DemoState }) {
                   setMenuOpen(false);
                   actions.disconnect();
                   void wallet.disconnect();
+                  if (isServiceSession(state)) void signOut();
                 }}
               >
                 Disconnect
@@ -227,7 +242,7 @@ function TopbarFrame({ title, state }: { title: string; state: DemoState }) {
       <h1 className="mr-auto whitespace-nowrap text-xl font-semibold max-[680px]:text-base">{title}</h1>
       <span className="flex items-center gap-2 rounded-md bg-success-soft px-2.5 py-1.5 text-[11px] text-success-ink">
         <span className="size-1.5 rounded-full bg-success" />
-        Devnet · mock data
+        {isServiceSession(state) ? "Devnet · on-chain not connected" : "Devnet · mock data"}
       </span>
       <Link href={routes.notifications} aria-label={`${count} notifications`} className="relative grid h-[34px] w-7 place-items-center text-ink-muted max-[680px]:hidden">
         <Icon name="bell" />

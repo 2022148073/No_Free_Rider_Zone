@@ -13,6 +13,12 @@ import { Icon } from "@/components/ui/Icon";
 import { actions, routes, shortWallet, useDemo } from "@/lib/app";
 import { DEMO_WALLET_ENABLED, useWalletConnection } from "@/lib/solana";
 
+/** 연결 후 갈 곳. 초대 링크(?next=/invite/...)로 왔으면 그리로 돌아간다 */
+function afterConnect(): string {
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next && /^\/invite\/[\w-]+$/.test(next) ? next : routes.projects;
+}
+
 export function S01ConnectWallet() {
   const router = useRouter();
   const state = useDemo();
@@ -24,13 +30,13 @@ export function S01ConnectWallet() {
   useEffect(() => {
     if (!pending || !wallet.connected || !wallet.address) return;
     actions.connect(wallet.address);
-    router.push(routes.projects);
+    router.push(afterConnect());
   }, [pending, wallet.connected, wallet.address, router]);
 
   const connect = () => {
     if (wallet.connected && wallet.address) {
       actions.connect(wallet.address);
-      router.push(routes.projects);
+      router.push(afterConnect());
       return;
     }
     setPending(true);
