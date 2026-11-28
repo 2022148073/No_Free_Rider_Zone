@@ -6,11 +6,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
+import { DisplayNameDialog } from "@/components/shell/DisplayNameDialog";
 import { Toaster } from "@/components/ui/Badges";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { btn, cn, sectionLabel } from "@/components/ui/styles";
-import { actions, ME, needsMyReview, notify, routes, shortWallet, useDemo, type DemoState, type ProjectFilter } from "@/lib/app";
+import { actions, ME, needsDisplayName, needsMyReview, notify, routes, sessionName, shortWallet, useDemo, type DemoState, type ProjectFilter } from "@/lib/app";
 import { useWalletConnection } from "@/lib/solana";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -47,6 +48,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="min-w-0 flex-1 p-7 max-[1000px]:p-5 max-[680px]:p-4">{children}</main>
       </div>
       <Toaster />
+      {/* 처음 연결한 실제 지갑이면 표시 이름부터 정한다 */}
+      {needsDisplayName(state) && (
+        <DisplayNameDialog
+          key={state.wallet}
+          address={state.wallet}
+          suggested={wallet.accountLabel}
+          onDisconnect={() => {
+            actions.disconnect();
+            void wallet.disconnect();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -130,8 +143,12 @@ function Sidebar({ state }: { state: DemoState }) {
               <Icon name="wallet" />
             </span>
             <span>
-              {shortWallet(state.wallet ?? "")}
-              <small className="mt-0.5 block text-[11px] text-ink-muted">{state.wallet === ME.wallet ? "Demo wallet" : `Connected · ${wallet.walletName ?? "wallet"}`}</small>
+              <span className="font-semibold" data-testid="session-name">
+                {sessionName(state)}
+              </span>
+              <small className="mt-0.5 block text-[11px] text-ink-muted">
+                {state.wallet === ME.wallet ? "Demo wallet" : `Connected · ${wallet.walletName ?? "wallet"}`} · {shortWallet(state.wallet ?? "")}
+              </small>
             </span>
             <span className="ml-auto text-ink-muted">
               <Icon name="chevron" className="size-4" />
@@ -216,8 +233,9 @@ function TopbarFrame({ title, state }: { title: string; state: DemoState }) {
         <Icon name="bell" />
         {count > 0 && <span className="absolute -right-1.5 -top-1 grid size-4 place-items-center rounded-full bg-brand text-[10px] text-white">{count}</span>}
       </Link>
-      <div className="grid h-[38px] min-w-[166px] place-items-center rounded-lg bg-input text-[13px] font-medium max-[1000px]:min-w-[110px] max-[680px]:hidden">
-        {shortWallet(state.wallet ?? "")}
+      <div title={state.wallet ?? undefined} className="flex h-[38px] min-w-[166px] items-center justify-center gap-2 rounded-lg bg-input px-3 text-[13px] font-medium max-[1000px]:min-w-[110px] max-[680px]:hidden">
+        <span className="max-w-[120px] truncate">{sessionName(state)}</span>
+        <span className="text-xs font-normal text-ink-muted max-[1000px]:hidden">{shortWallet(state.wallet ?? "")}</span>
       </div>
     </header>
   );

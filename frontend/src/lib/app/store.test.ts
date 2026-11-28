@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { USDC } from "./format";
 import { needsMyReview, settlementResults } from "./rules";
 import { ME, SEED_PROJECT_ID, TAEWOO } from "./seed";
-import { actions, getDemoState } from "./store";
+import { actions, getDemoState, needsDisplayName, sessionName } from "./store";
 
 const project = () => getDemoState().projects.find((p) => p.id === SEED_PROJECT_ID)!;
 
@@ -121,5 +121,36 @@ describe("session wallet", () => {
     expect(getDemoState().wallet).toBeNull();
     actions.connect();
     expect(getDemoState().wallet).toBe(ME.wallet);
+  });
+});
+
+describe("display name", () => {
+  const REAL = "RealWa11etAddress1111111111111111111111111";
+  const myNames = () => getDemoState().projects.flatMap((p) => p.members.filter((m) => m.wallet === ME.wallet).map((m) => m.name));
+
+  it("asks a new real wallet for a name and uses it as me", () => {
+    actions.reset();
+    actions.connect(REAL);
+    expect(needsDisplayName(getDemoState())).toBe(true);
+    actions.setDisplayName(REAL, "  Cheolwoo  ");
+    expect(needsDisplayName(getDemoState())).toBe(false);
+    expect(sessionName(getDemoState())).toBe("Cheolwoo");
+    expect(new Set(myNames())).toEqual(new Set(["Cheolwoo"]));
+    actions.joinProject(SEED_PROJECT_ID);
+    expect(project().members.find((m) => m.wallet === ME.wallet)?.name).toBe("Cheolwoo");
+  });
+
+  it("remembers the name per wallet and the demo wallet stays Minji", () => {
+    actions.reset();
+    actions.connect(REAL);
+    actions.setDisplayName(REAL, "Cheolwoo");
+    actions.disconnect();
+    actions.connect();
+    expect(needsDisplayName(getDemoState())).toBe(false);
+    expect(sessionName(getDemoState())).toBe("Minji");
+    expect(new Set(myNames())).toEqual(new Set(["Minji"]));
+    actions.connect(REAL);
+    expect(needsDisplayName(getDemoState())).toBe(false);
+    expect(sessionName(getDemoState())).toBe("Cheolwoo");
   });
 });

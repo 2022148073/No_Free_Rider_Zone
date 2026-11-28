@@ -18,6 +18,8 @@ async function installFakeWallet(page: Page, reject = false) {
         publicKey: new Uint8Array(bytes),
         chains: ["solana:devnet", "solana:testnet", "solana:mainnet", "solana:localnet"],
         features: ["solana:signTransaction"],
+        // Wallet Standard의 선택 항목. 표시 이름 입력의 기본값으로 쓰이는지 확인한다
+        label: "E2E Account",
       };
       let accounts: (typeof account)[] = [];
       const emit = () => listeners.forEach((l) => l({ accounts }));
@@ -83,6 +85,15 @@ async function connectFromS1(page: Page) {
   await page.getByRole("button", { name: /E2E Wallet/ }).click();
 }
 
+/** 처음 연결한 지갑의 표시 이름 입력 */
+async function setDisplayName(page: Page, name: string) {
+  const dialog = page.getByRole("dialog", { name: "What should your team call you?" });
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await dialog.getByLabel("Display name").fill(name);
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog).toBeHidden();
+}
+
 const sidebar = (page: Page) => page.getByRole("complementary").first();
 
 test("connects a Solana wallet from S1 and starts the session with its address", async ({ page }) => {
@@ -90,6 +101,7 @@ test("connects a Solana wallet from S1 and starts the session with its address",
   await freshStart(page);
   await connectFromS1(page);
   await expect(page).toHaveURL(/\/projects$/, { timeout: 30_000 });
+  await setDisplayName(page, "Cheolwoo");
   await expect(sidebar(page).getByText("Connected · E2E Wallet")).toBeVisible();
   await expect(sidebar(page).getByText(SHORT)).toBeVisible();
   await expect(page.getByRole("banner").getByText(SHORT)).toBeVisible();
@@ -102,6 +114,7 @@ test("reconnects automatically after a reload", async ({ page }) => {
   await freshStart(page);
   await connectFromS1(page);
   await expect(page).toHaveURL(/\/projects$/, { timeout: 30_000 });
+  await setDisplayName(page, "Cheolwoo");
   await page.reload();
   await expect(page).toHaveURL(/\/projects$/, { timeout: 30_000 });
   await expect(sidebar(page).getByText("Connected · E2E Wallet")).toBeVisible();
@@ -120,6 +133,7 @@ test("disconnect from the sidebar menu returns to S1", async ({ page }) => {
   await freshStart(page);
   await connectFromS1(page);
   await expect(page).toHaveURL(/\/projects$/, { timeout: 30_000 });
+  await setDisplayName(page, "Cheolwoo");
   await sidebar(page).getByRole("button", { name: /Connected · E2E Wallet/ }).click();
   await sidebar(page).getByRole("button", { name: "Disconnect" }).click();
   await expect(page).toHaveURL(/\/$/);
@@ -131,6 +145,7 @@ test("disconnecting inside the wallet ends the session", async ({ page }) => {
   await freshStart(page);
   await connectFromS1(page);
   await expect(page).toHaveURL(/\/projects$/, { timeout: 30_000 });
+  await setDisplayName(page, "Cheolwoo");
   await page.evaluate(() => (window as unknown as { __e2eWallet: { disconnect: () => Promise<void> } }).__e2eWallet.disconnect());
   await expect(page).toHaveURL(/\/$/);
 });
@@ -140,4 +155,35 @@ test("the demo wallet works without any wallet installed", async ({ page }) => {
   await page.getByRole("button", { name: "Explore with a demo wallet" }).click();
   await expect(page).toHaveURL(/\/projects$/, { timeout: 30_000 });
   await expect(sidebar(page).getByText("Demo wallet")).toBeVisible();
+});
+
+test("a new wallet is asked for a name, prefilled from the wallet account label", async ({ page }) => {
+  await installFakeWallet(page);
+  await freshStart(page);
+  await connectFromS1(page);
+  const dialog = page.getByRole("dialog", { name: "What should your team call you?" });
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await expect(dialog.getByLabel("Display name")).toHaveValue("E2E Account");
+  await dialog.getByLabel("Display name").fill("");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Enter a name your teammates will recognize.");
+  await dialog.getByLabel("Display name").fill("Cheolwoo");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("session-name")).toHaveText("Cheolwoo");
+  await expect(page.getByRole("banner").getByText("Cheolwoo")).toBeVisible();
+});
+
+test("a wallet that already has a name is not asked again", async ({ page }) => {
+  await installFakeWallet(page);
+  await freshStart(page);
+  await connectFromS1(page);
+  await setDisplayName(page, "Cheolwoo");
+  await sidebar(page).getByRole("button", { name: /Connected · E2E Wallet/ }).click();
+  await sidebar(page).getByRole("button", { name: "Disconnect" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await connectFromS1(page);
+  await expect(page).toHaveURL(/\/projects$/, { timeout: 30_000 });
+  await expect(page.getByTestId("session-name")).toHaveText("Cheolwoo");
+  await expect(page.getByRole("dialog", { name: "What should your team call you?" })).toHaveCount(0);
 });

@@ -89,7 +89,7 @@ function Settlement({ project: p }: { project: Project }) {
         <div className="grid gap-[18px]">
           {mine && (
             <section className={cn(card, "flex min-h-[318px] flex-col border-brand-soft p-6 max-[1120px]:min-h-[250px]")}>
-              <p className="mb-6 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">{ME.name} · Your final payout</p>
+              <p className="mb-6 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">{mine.name} · Your final payout</p>
               <h3 className="mb-1 text-[26px] font-bold tracking-tight">{claimed ? "You received" : "You receive"}</h3>
               <p className="mb-5 text-[40px] font-bold leading-tight tracking-tight text-brand-ink max-[680px]:text-[34px]" data-testid="my-payout">
                 {usdc(mine.final)}

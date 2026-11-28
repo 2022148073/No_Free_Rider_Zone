@@ -3,6 +3,6 @@ export * from "./format";
 export * from "./routes";
 export * from "./rules";
 export { ME } from "./seed";
-export { actions, newTaskId, notify, useDemo, useNow, useToast, DEFAULT_DEPOSIT_UNITS } from "./store";
+export { actions, needsDisplayName, newTaskId, notify, sessionName, useDemo, useNow, useToast, DEFAULT_DEPOSIT_UNITS } from "./store";
 export type { CreateProjectInput } from "./store";
 export * from "./types";

@@ -122,10 +122,19 @@ export interface Invitation {
 
 export type ProjectFilter = "All" | "In progress" | "Recruiting" | "Done";
 
+/** 지갑별 표시 이름 (처음 연결할 때 입력). 목업 단계에서는 이 브라우저에만 저장된다 */
+export interface Profile {
+  name: string;
+}
+
+export const DISPLAY_NAME_MAX = 20;
+
 export interface DemoState {
   version: number;
-  /** 목업 지갑 연결 상태. 실제 지갑은 연결하지 않는다 */
+  /** 현재 세션 지갑 주소 (실제 지갑 또는 데모 지갑 = ME.wallet). 없으면 미로그인 */
   wallet: string | null;
+  /** 지갑 주소 → 표시 이름. 예전 저장본에는 없을 수 있다 */
+  profiles?: Record<string, Profile>;
   projects: Project[];
   invitations: Invitation[];
   filter: ProjectFilter;

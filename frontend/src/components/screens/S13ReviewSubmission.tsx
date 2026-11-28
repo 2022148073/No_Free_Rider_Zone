@@ -83,7 +83,7 @@ function ReviewDialog({ project: p, task: t }: { project: Project; task: Task })
           {t.title}
         </h2>
         <p className="mb-[18px] text-[13px] leading-relaxed text-ink-muted">
-          <strong className="font-semibold text-ink">Submitted by {memberName(p, t.assignee)}</strong> · {t.points} points · Reviewing as {ME.name}
+          <strong className="font-semibold text-ink">Submitted by {memberName(p, t.assignee)}</strong> · {t.points} points · Reviewing as {memberName(p, ME.wallet)}
         </p>
 
         <section className="min-w-0 rounded-[14px] border border-line bg-panel p-4">

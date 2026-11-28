@@ -69,6 +69,11 @@ export interface WalletConnection {
   connecting: boolean;
   /** 선택한 지갑 이름 (예: "Phantom") */
   walletName: string | null;
+  /**
+   * 지갑이 알려 준 계정 이름 (Wallet Standard `WalletAccount.label`). 선택 항목이라 지갑에 따라 null이다.
+   * Phantom이 채워 주는지는 확인되지 않았다 — 표시 이름 입력의 기본값으로만 쓴다.
+   */
+  accountLabel: string | null;
   /** 지갑 선택 모달 열기. 지갑을 고르면 autoConnect로 연결된다 */
   openModal: () => void;
   disconnect: () => Promise<void>;
@@ -87,14 +92,24 @@ export function useWalletConnection(): WalletConnection {
     }
   }, [disconnect]);
 
+  const address = publicKey?.toBase58() ?? null;
   return {
-    address: publicKey?.toBase58() ?? null,
+    address,
     connected,
     connecting,
     walletName: wallet?.adapter.name ?? null,
+    accountLabel: standardAccountLabel(wallet?.adapter, address),
     openModal,
     disconnect: safeDisconnect,
   };
+}
+
+/** Wallet Standard 지갑 어댑터면 연결된 계정의 label을 읽는다 (없으면 null) */
+function standardAccountLabel(adapter: unknown, address: string | null): string | null {
+  if (!address || !adapter || typeof adapter !== "object" || !("wallet" in adapter)) return null;
+  const accounts = (adapter as { wallet?: { accounts?: readonly { address: string; label?: string }[] } }).wallet?.accounts ?? [];
+  const label = accounts.find((a) => a.address === address)?.label?.trim();
+  return label || null;
 }
 
 /** 지갑 연결 버튼. SSR 하이드레이션 불일치를 피하려고 클라이언트에서만 렌더링한다. */
