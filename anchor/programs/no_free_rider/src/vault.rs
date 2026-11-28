@@ -1,33 +1,44 @@
-// 보증금 입금·지급 헬퍼. 소유자: A
-// Project 계정에서 lamports가 나가는 경로는 반드시 pay_out 하나로 통일한다 (ARCHITECTURE.md 보안 모델).
-// 시그니처는 anchor/CLAUDE.md "모듈 간 내부 계약"에 고정.
+// 보증금 입금·지급. Project 계정에서 lamports가 나가는 경로는 pay_out 하나뿐이다 (ARCHITECTURE.md 보안 모델).
 
 use anchor_lang::prelude::*;
+use anchor_lang::system_program::{transfer, Transfer};
 
+use crate::errors::NfrError;
 use crate::state::Project;
 
-/// `from` 지갑 → `project` 계정으로 `lamports` 입금 (System Program `transfer` CPI).
-///
-/// 구현 힌트: `anchor_lang::system_program::{transfer, Transfer}`.
-/// Anchor 1.x에서는 `CpiContext::new(<program id>, accounts)` 형태다 (AccountInfo가 아니라 Pubkey).
-#[allow(unused_variables)]
+/// `from` 지갑 → `project` 금고로 입금 (System Program transfer CPI)
 pub(crate) fn collect_deposit<'info>(
     from: &Signer<'info>,
     project: &Account<'info, Project>,
     system_program: &Program<'info, System>,
     lamports: u64,
 ) -> Result<()> {
-    todo!("담당: A")
+    transfer(
+        CpiContext::new(
+            system_program.key(),
+            Transfer { from: from.to_account_info(), to: project.to_account_info() },
+        ),
+        lamports,
+    )
 }
 
-/// `project` 계정 → `to`로 `lamports` 지급.
-/// Project는 프로그램 소유 계정이므로 CPI 없이 lamports를 직접 옮긴다.
-/// 지급 후 project 잔액이 rent-exempt 최소액 아래로 내려가면 실패해야 한다.
-#[allow(unused_variables)]
-pub(crate) fn pay_out<'info>(
-    project: &Account<'info, Project>,
-    to: &AccountInfo<'info>,
-    lamports: u64,
-) -> Result<()> {
-    todo!("담당: A")
+/// `project` 금고 → `to`로 지급. 프로그램 소유 계정이라 lamports를 직접 옮긴다.
+/// - 누적 지급액(paid_out)이 확정 풀(pool)을 넘지 않는다
+/// - 지급 후에도 금고는 rent-exempt 최소액 이상을 유지한다
+pub(crate) fn pay_out<'info>(project: &mut Account<'info, Project>, to: &AccountInfo<'info>, lamports: u64) -> Result<()> {
+    if lamports == 0 {
+        return Ok(());
+    }
+    let paid_out = project.paid_out.checked_add(lamports).ok_or(NfrError::MathOverflow)?;
+    require!(paid_out <= project.pool, NfrError::PayoutExceedsPool);
+
+    let info = project.to_account_info();
+    let min = Rent::get()?.minimum_balance(info.data_len());
+    let remaining = info.lamports().checked_sub(lamports).ok_or(NfrError::VaultBelowRent)?;
+    require!(remaining >= min, NfrError::VaultBelowRent);
+
+    project.paid_out = paid_out;
+    info.sub_lamports(lamports)?;
+    to.add_lamports(lamports)?;
+    Ok(())
 }

@@ -10,10 +10,12 @@
 |---|---|---|
 | `src/lib.rs` | `declare_id!` + `#[program]` 디스패치만 | 공유 ★ |
 | `src/constants.rs`, `state.rs`, `errors.rs`, `events.rs`, `instructions/mod.rs` | 인터페이스 | 공유 ★ |
-| `src/vault.rs` | 보증금 입금·지급 헬퍼 | A |
-| `src/instructions/project.rs` | create / join / lock_members / start | A |
-| `src/instructions/settle.rs` | settle_project / claim_settlement | A |
-| `src/instructions/task.rs` | create_task / submit_task / review_task | B |
+| `src/vault.rs` | 보증금 입금·지급 (금고에서 나가는 유일한 경로) | A |
+| `src/logic.rs` | 금액·승인 기준·정산 몫 계산 (순수 함수, 단위 테스트) | A |
+| `src/instructions/project.rs` | create_project / join_project / lock_members | A |
+| `src/instructions/agreement.rs` | create/update/remove_task, propose/sign_agreement, request_changes | B |
+| `src/instructions/task.rs` | submit_task / review_task / take_over_task | B |
+| `src/instructions/settle.rs` | end_work_period / settle_project / claim_settlement | A |
 | `tests/` | LiteSVM 시나리오 | B (A는 자기 기능 테스트를 별도 파일로 추가) |
 | `Anchor.toml`, `Cargo.toml`, `rust-toolchain.toml` | 툴체인·의존성 | A |
 
@@ -26,14 +28,11 @@
 | 함수 | 위치 (구현) | 호출하는 곳 |
 |---|---|---|
 | `vault::collect_deposit(from, project, system_program, lamports)` | vault.rs (A) | project.rs |
-| `vault::pay_out(project, to, lamports)` | vault.rs (A) | task.rs (B), settle.rs |
-| `Project::member_index(&Pubkey) -> Option<usize>` | state.rs (공유, 구현됨) | 전체 |
-| `Project::is_leader(&Pubkey) -> bool` | state.rs (공유, 구현됨) | 전체 |
-| `Project::next_refund(idx) -> u64` | state.rs (공유, 구현됨) | task.rs (B) |
+| `vault::pay_out(&mut project, to, lamports)` — `paid_out ≤ pool`, rent 보존 확인 | vault.rs (A) | task.rs (B), settle.rs |
+| `logic::{required_approvals, task_value, settlement_share, is_completer, has_voted}` | logic.rs (A) | task.rs (B), settle.rs |
+| `Project::member_index`, `Project::in_work_window`, `Project::now` | state.rs (공유) | 전체 |
 
-> **주의:** 뼈대 Rust 코드는 빌드로 검증하지 않았다 (작성 환경에 Anchor·Solana 툴체인이 없었음). A가 첫날 `anchor build`로 컴파일을 확인하고, 깨지는 곳은 §5 절차 없이 바로 고친다 (인터페이스 의미를 바꾸지 않는 한).
-
-아직 구현되지 않은 함수는 `todo!("담당: ...")`로 남아 있다. 의존하는 쪽은 상대가 구현할 때까지 테스트에서 해당 경로를 피하거나, 먼저 구현해 달라고 요청한다. **첫날 A는 `vault.rs`부터 구현한다** (B의 `review_task`가 의존).
+> **검증 상태 (v0.2, 2026-11-29):** Anchor CLI 1.2.2 + Solana 4.1.2(platform-tools v1.57)로 `anchor build`(SBF + IDL) 성공, `cargo test --lib`(단위 4개)와 `cargo test --test scenario`(LiteSVM 시나리오 1개) 통과. devnet 배포는 아직 안 했다. 첫 빌드는 platform-tools 다운로드와 전체 컴파일로 20~30분 걸린다. 로컬 키페어와 `declare_id!`가 다르다는 경고는 배포 때 `anchor keys sync`로 정리한다.
 
 ## 코딩 규칙
 
@@ -56,7 +55,7 @@
 cargo check -p no_free_rider               # 빠른 타입 체크
 cargo test -p no_free_rider --lib          # 단위 테스트 (CI)
 ../scripts/build-program.sh                # anchor build → target/deploy/no_free_rider.so, IDL을 frontend로 복사
-cargo test -p no_free_rider --test '*'     # LiteSVM 시나리오 (.so 빌드 후)
+cargo test -p no_free_rider --test scenario # LiteSVM 시나리오 (.so 빌드 후)
 ```
 
 - `anchor build`가 만든 `target/idl/no_free_rider.json`, `target/types/no_free_rider.ts`가 프런트의 실제 타입 근거다. 인터페이스를 바꾼 PR은 `build-program.sh`로 `frontend/src/lib/solana/idl/`을 갱신해 함께 커밋한다.

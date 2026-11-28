@@ -4,31 +4,54 @@
 use anchor_lang::prelude::*;
 
 use crate::constants::*;
+use crate::logic;
 
+/// 프로젝트 = 보증금 금고. 예치된 lamports는 이 PDA 계정에 쌓인다 (rent-exempt 최소액 + 미지급 보증금)
 #[account]
 #[derive(InitSpace)]
 pub struct Project {
     pub leader: Pubkey,
+    /// 생성자가 고르는 id (오프체인 DB의 프로젝트 키로도 쓴다)
     pub project_id: u64,
-    #[max_len(NAME_MAX_LEN)]
-    pub name: String,
+    /// 오프체인 프로젝트 정보(이름·설명 등)의 sha256
+    pub meta_hash: [u8; 32],
     /// 1인 보증금
     pub deposit_lamports: u64,
-    /// Unix 초
-    pub deadline: i64,
+    pub team_size: u8,
     pub status: ProjectStatus,
-    /// 생성된 태스크 수 = 다음 task index
+    pub created_at: i64,
+    /// 이 시각까지 참여(입금) 가능
+    pub deposit_deadline: i64,
+    /// 작업 마감. 이후 end_work_period로 정리 기간 시작
+    pub deadline: i64,
+    /// 정리 기간 길이 (초)
+    pub cleanup_period: i64,
+    /// 정리 기간 종료 시각 (Cleanup 진입 시 설정)
+    pub cleanup_ends_at: i64,
+    /// 확정된 보증금 풀 = 1인 보증금 × 인원 (lock_members 시점에 고정)
+    pub pool: u64,
+    /// 지금까지 금고에서 나간 금액 (태스크 환급 + 정산금). 항상 pool 이하
+    pub paid_out: u64,
+    /// 다음 태스크 index (삭제해도 줄지 않는다)
     pub task_count: u32,
-    /// 모든 태스크가 승인된 멤버 수
-    pub completed_members: u8,
-    /// settle_project 시점의 미환급 보증금 합계
+    /// 삭제되지 않은 태스크 수
+    pub live_tasks: u32,
+    /// 살아 있는 태스크 포인트 합계 (합의서 확정 시 100이어야 함)
+    pub total_points: u16,
+    /// 서명 대상 합의서 해시 (propose_agreement에서 기록, sign_agreement에서 일치 확인)
+    pub agreement_hash: [u8; 32],
+    /// 합의서를 다시 제안할 때마다 1 증가
+    pub agreement_version: u32,
+    /// settle_project 시점의 남은 금액 (미완료 태스크 몫 + 나눗셈 나머지)
     pub settlement_pool: u64,
-    /// claim_settlement를 마친 완료자 수 (마지막 수령자에게 나머지 지급용)
-    pub claimed_completers: u8,
-    /// [0]은 팀장
+    /// 정산금을 받을 인원 (완료자 수, 완료자가 없으면 전원)
+    pub recipients: u8,
+    /// 완료자가 없어 전원에게 나누는지
+    pub settle_all: bool,
+    pub claimed_recipients: u8,
+    pub settlement_paid: u64,
     #[max_len(MAX_MEMBERS)]
     pub members: Vec<MemberInfo>,
-    pub created_at: i64,
     pub bump: u8,
 }
 
@@ -36,19 +59,26 @@ pub struct Project {
 pub struct MemberInfo {
     pub wallet: Pubkey,
     pub deposited: u64,
-    /// 태스크 승인으로 돌려받은 누적액
-    pub refunded: u64,
+    /// 원래 배정받은 포인트 (합의서 확정 후 고정)
+    pub points: u16,
     pub task_count: u16,
-    pub approved_count: u16,
-    /// claim_settlement 완료 여부
-    pub settled: bool,
+    /// 원래 배정받은 태스크 중 본인이 끝낸 포인트
+    pub done_points: u16,
+    /// 승인된 태스크로 받은 금액 (인수 보상 포함)
+    pub refunded: u64,
+    pub signed: bool,
+    pub claimed: bool,
+    /// claim_settlement로 받은 금액
+    pub settlement: u64,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, InitSpace, Debug)]
 pub enum ProjectStatus {
     Recruiting,
-    Planning,
+    Agreement,
+    Signing,
     Active,
+    Cleanup,
     Settled,
 }
 
@@ -57,91 +87,55 @@ pub enum ProjectStatus {
 pub struct Task {
     pub project: Pubkey,
     pub index: u32,
+    /// 현재 담당자 (인수되면 바뀐다)
     pub assignee: Pubkey,
-    #[max_len(TITLE_MAX_LEN)]
-    pub title: String,
-    /// 제출 전 ""
-    #[max_len(URI_MAX_LEN)]
-    pub submission_uri: String,
+    /// 인수된 경우 원래 담당자
+    pub original_assignee: Option<Pubkey>,
+    pub points: u16,
+    /// 오프체인 태스크 내용(제목·설명·완료 기준·마감일)의 sha256
+    pub content_hash: [u8; 32],
     pub status: TaskStatus,
-    pub reject_count: u8,
-    /// 0 = 미제출
+    /// 오프체인 제출물(링크·메모·파일)의 sha256. 미제출이면 0
+    pub submission_hash: [u8; 32],
     pub submitted_at: i64,
-    /// 0 = 미검토
-    pub reviewed_at: i64,
-    /// 승인 시 지급된 환급액
+    /// 현재 제출에 승인한 멤버 (members index 비트마스크). 반려되면 0
+    pub approvals: u8,
+    pub reject_count: u8,
+    /// 승인 시 담당자에게 지급된 금액
     pub refunded: u64,
+    pub done_at: i64,
+    /// 계정 생성 비용을 낸 사람 (remove_task 시 rent 반환 대상)
+    pub payer: Pubkey,
     pub bump: u8,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, InitSpace, Debug)]
 pub enum TaskStatus {
+    /// 시작 전·진행 중·반려됨 (프런트의 ready/progress)
     Todo,
     InReview,
-    Approved,
+    Done,
 }
 
-// ---------- 내부 헬퍼 (A·B 공용). 시그니처는 anchor/CLAUDE.md "모듈 간 내부 계약"에 고정 ----------
-
 impl Project {
-    /// 멤버 목록에서 지갑의 위치
     pub fn member_index(&self, wallet: &Pubkey) -> Option<usize> {
         self.members.iter().position(|m| &m.wallet == wallet)
     }
 
-    pub fn is_leader(&self, wallet: &Pubkey) -> bool {
-        &self.leader == wallet
+    pub fn now() -> Result<i64> {
+        Ok(Clock::get()?.unix_timestamp)
     }
 
-    /// `members[idx]`의 다음 태스크 승인 시 환급액.
-    /// 마지막 승인이면 `deposited - refunded` 전부, 아니면 `deposited / task_count`.
-    pub fn next_refund(&self, idx: usize) -> u64 {
-        let m = &self.members[idx];
-        if m.task_count == 0 {
-            return 0;
-        }
-        if m.approved_count + 1 >= m.task_count {
-            m.deposited - m.refunded
-        } else {
-            m.deposited / u64::from(m.task_count)
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn project_with(deposited: u64, task_count: u16, approved: u16, refunded: u64) -> Project {
-        Project {
-            leader: Pubkey::default(),
-            project_id: 0,
-            name: String::new(),
-            deposit_lamports: deposited,
-            deadline: 0,
-            status: ProjectStatus::Active,
-            task_count: 0,
-            completed_members: 0,
-            settlement_pool: 0,
-            claimed_completers: 0,
-            members: vec![MemberInfo {
-                wallet: Pubkey::default(),
-                deposited,
-                refunded,
-                task_count,
-                approved_count: approved,
-                settled: false,
-            }],
-            created_at: 0,
-            bump: 0,
+    /// 제출·검토가 가능한 시간인지 (진행 중이면 마감 전, 정리 기간이면 정리 종료 전)
+    pub fn in_work_window(&self, now: i64) -> bool {
+        match self.status {
+            ProjectStatus::Active => now < self.deadline,
+            ProjectStatus::Cleanup => now < self.cleanup_ends_at,
+            _ => false,
         }
     }
 
-    #[test]
-    fn next_refund_splits_evenly_and_last_takes_remainder() {
-        // 10 lamports / 3 태스크 → 3, 3, 4
-        assert_eq!(project_with(10, 3, 0, 0).next_refund(0), 3);
-        assert_eq!(project_with(10, 3, 1, 3).next_refund(0), 3);
-        assert_eq!(project_with(10, 3, 2, 6).next_refund(0), 4);
+    pub fn required_approvals(&self) -> u32 {
+        logic::required_approvals(self.members.len())
     }
 }
