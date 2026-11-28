@@ -4,56 +4,93 @@
 
 루트 `CLAUDE.md`와 `docs/INTERFACE.md`를 먼저 읽는다. 여기는 프런트 영역에만 해당하는 규칙이다.
 
+## 현재 상태: 화면 목업 (지갑·체인 미연결)
+
+S1~S16 화면은 HTML 시안을 그대로 옮겼고, **모든 데이터는 `src/lib/app/`의 목업 저장소**에서 온다. 실제 지갑·Solana 프로그램은 연결하지 않는다.
+
+**주의: 시안의 규칙은 `docs/INTERFACE.md` v0.1과 다르다.** 실연결 전에 팀이 어느 쪽으로 맞출지 정해야 한다 (루트 §5 `[interface]` 절차).
+
+| 항목 | 시안·목업 (`src/lib/app`) | INTERFACE.md v0.1 (프로그램) |
+|---|---|---|
+| 보증금 | USDC | SOL |
+| 배분 | 태스크마다 포인트 (합계 100), 포인트 비율로 환급 | 멤버별 태스크 개수 동일, 보증금 ÷ 개수 |
+| 합의 | 전원 서명 후 시작 | 팀장이 `start_project` |
+| 검토 | 담당자 외 멤버 2/3 승인 | 팀장 1명 (팀장 태스크는 다른 멤버) |
+| 마감 후 | 정리 기간에 미완료 태스크 인수(takeover) → 끝낸 사람이 금액 수령 | 미환급분을 완료자에게 균등 분배 |
+| 그 외 | 업무 스타일, AI 초안, 변경 요청, 기여 보고서 | 없음 (오프체인으로 둘지 결정 필요) |
+
 ## 스택
 
-Next.js 16 (App Router, Cache Components 활성화), React 19, Tailwind CSS 4, TypeScript, pnpm.
-Solana: `@solana/web3.js` **1.x**, `@solana/wallet-adapter-react`(+ `-react-ui`), `@anchor-lang/core` 1.2.x.
-- `@anchor-lang/core`가 web3.js 1.x에 의존하므로 web3.js 2.x/`@solana/kit`으로 올리지 않는다.
-- `@coral-xyz/anchor`는 Anchor 1.0에서 이름이 바뀐 옛 패키지다. 쓰지 않는다.
-- 지갑은 Wallet Standard 자동 감지(Phantom, Solflare, Backpack 등). 지갑별 어댑터 패키지를 추가하지 않는다.
+Next.js 16 (App Router, Cache Components 활성화), React 19, Tailwind CSS 4, TypeScript, pnpm, Vitest, Playwright.
+Solana 실연결용 계층(`src/lib/solana/`)은 뼈대만 있고 지금은 쓰지 않는다: `@solana/web3.js` **1.x**, `@solana/wallet-adapter-react`, `@anchor-lang/core` 1.2.x (`@coral-xyz/anchor` 금지, web3.js 2.x로 올리지 않음).
+
+## 화면과 경로 (화면 하나 = 파일 하나)
+
+화면 컴포넌트는 `src/components/screens/SxxName.tsx`, 경로 파일은 `src/app/(workspace)/...`의 `page.tsx`가 그 화면을 import만 한다. 모달 화면은 뒤에 깔리는 화면과 함께 렌더링한다.
+
+| 화면 | 경로 | 파일 | 다음 화면 |
+|---|---|---|---|
+| S1 Connect wallet | `/` | `S01ConnectWallet` | Connect → S2 |
+| S2 My Projects | `/projects` | `S02MyProjects` | New project → S3, View invitation → S4, Open project → 단계별 화면 |
+| S3 Create project (S2 위 모달) | `/projects/new` | `S03CreateProject` | Create → 초대 링크 → Open waiting room → S5 |
+| S4 Notifications · invitation | `/notifications` | `S04Invitation` | Join → S5 |
+| S5 Waiting room | `/projects/[projectId]/waiting` | `S05WaitingRoom` | Working style → S6, Write team agreement → S7 |
+| S6 My working style (S5 위 모달) | `.../waiting/style` | `S06WorkingStyle` | Save → S5 |
+| S7 Team agreement editor | `.../agreement` | `S07AgreementEditor` | Draft with AI → S8, Send signature request → S10 |
+| S8 Draft with AI setup (S7 위 모달) | `.../agreement/draft` | `S08AiDraftSetup` | Generate → S9 |
+| S9 AI draft result (S7 위 모달) | `.../agreement/draft/result` | `S09AiDraftResult` | Use this draft → S7, Back to setup → S8 |
+| S10 Agreement signing | `.../signing` | `S10AgreementSigning` | 전원 서명 → S11, Request changes → S7 |
+| S11 Project dashboard | `/projects/[projectId]` | `S11ProjectDashboard` | 카드 → S12/S13, Fast-forward → S14 |
+| S12 Task detail & submission (보드 위 모달) | `.../tasks/[taskId]` | `S12TaskSubmission` | Submit → 보드 |
+| S13 Review submission (보드 위 모달) | `.../tasks/[taskId]/review` | `S13ReviewSubmission` | Approve/Reject → 보드 |
+| S14 Cleanup period (takeover) | `.../cleanup` | `S14CleanupPeriod` | End cleanup & settle → S15 |
+| S15 Settlement result | `.../settlement` | `S15Settlement` | View contribution report → S16 |
+| S16 Contribution report | `.../report` | `S16ContributionReport` | Back to settlement → S15 |
+
+`ProjectGate`가 프로젝트 단계에 맞지 않는 화면을 막고 "현재 단계로 가기" 버튼을 보여 준다. 단계 → 화면 매핑은 `src/lib/app/routes.ts`의 `projectHome()`.
 
 ## 구조와 소유
 
 | 경로 | 내용 | 소유 |
 |---|---|---|
-| `src/lib/solana/` | 체인 접근 계층 (config, types, errors, format, pda, program, mock, wallet) | C (`types.ts`, `mock.ts`는 공유 ★) |
-| `src/lib/solana/idl/` | `anchor build` 산출물 복사본. 직접 수정 금지 | A가 스크립트로 갱신 |
-| `src/app/page.tsx` | Home (소개, 4단계 안내) | C |
-| `src/app/projects/page.tsx` | 내 프로젝트 목록 | C |
-| `src/app/projects/new/` | 프로젝트 생성 | C |
-| `src/app/projects/[address]/page.tsx` | 상세: 멤버·보증금 현황, 참여·확정·시작·정산·수령 | C |
-| `src/app/projects/[address]/tasks/` | 태스크 보드: 배분, 제출, 검토 | D |
-| `src/components/ui/` | 공용 UI (SiteHeader, 버튼, 토스트) | C |
-| `src/components/project/` | 프로젝트 카드, 상태 배지, 진행률 | D |
-| `src/components/task/` | 태스크 카드, 컬럼, 제출·검토 모달 | D |
-| `public/` | 이미지·아이콘 | D |
-| `src/app/layout.tsx`, `globals.css`, `loading.tsx` | 공유. 변경 시 C·D 합의 (`@theme` 토큰은 D) | 공유 |
-
-`[address]`는 Project PDA 주소(base58)다.
+| `src/lib/app/` | 목업 도메인 타입·규칙·저장소·경로 (`types`, `rules`, `store`, `seed`, `routes`, `format`) | C |
+| `src/lib/solana/` | 실연결용 체인 계층 (아직 미사용) | C (`types.ts`, `mock.ts`는 공유 ★) |
+| `src/components/screens/S01~S06` | 진입·프로젝트·초대·대기실·업무 스타일 | C |
+| `src/components/screens/S07~S16` | 합의서·AI 초안·서명·보드·제출·검토·정리·정산·보고서 | D |
+| `src/components/shell/` | 사이드바·상단 바 (`AppShell`) | C |
+| `src/components/project/`, `task/` | 보드·팀 현황·태스크 편집 | D |
+| `src/components/ui/` | Dialog, Icon, 배지, 공용 클래스(`styles.ts`) | C |
+| `src/app/layout.tsx`, `(workspace)/layout.tsx`, `globals.css`, `loading.tsx` | 공유. 변경 시 C·D 합의 (`@theme` 토큰은 D) | 공유 |
+| `e2e/`, `src/**/*.test.ts` | 테스트 | 해당 화면·모듈 소유자 |
 
 ## 규칙
 
-- 페이지·컴포넌트는 체인 관련 코드를 **`@/lib/solana`에서만** import 한다. `@solana/*`, `@anchor-lang/*`를 직접 쓰지 않는다.
-- 체인 호출은 `const { wallet, api } = useNfrz()`의 `api`(`NfrzApi`)로만 한다. 새 호출이 필요하면 C에게 `NfrzApi`에 메서드 추가를 요청한다 (프로그램 변경이면 §5 절차).
-- 금액은 항상 lamports **`bigint`**로 다루고 `format.ts`의 `lamportsToSol`/`solToLamports`로 변환한다. `Number`로 계산하지 않는다.
-- 문자열 입력은 `utf8Length()`로 `NFR_LIMITS`의 바이트 상한을 미리 검사한다 (한글 1자 = 3바이트).
-- 에러는 `NfrzError`의 `code`로 분기하고, 사용자 문구는 `errorMessage(e)`를 쓴다.
-- 트랜잭션 성공 후에는 서명으로 `explorerUrl("tx", sig)` 링크를 보여 준다 (데모에서 온체인임을 보여 주기 위함).
-- 지갑·브라우저 API를 쓰는 컴포넌트는 `"use client"`. 동적 라우트의 `useParams`는 루트 `loading.tsx`의 Suspense 경계 덕분에 동작한다. 새 최상위 레이아웃을 만들면 Suspense 경계를 유지한다.
-- `usePathname`/`useSearchParams`를 레이아웃 공용 컴포넌트에서 쓰면 `<Suspense>`로 감싼다. 안 그러면 동적 라우트 빌드가 실패한다.
-- 스타일은 Tailwind 유틸리티. 색은 `globals.css`의 `@theme` 토큰(`bg-canvas`, `bg-surface`, `border-line`, `text-ink`, `text-ink-muted`, `bg-brand`, `text-danger` …)만 쓰고 hex를 직접 쓰지 않는다. 토큰 추가는 D.
+- 화면은 목업 데이터를 **`@/lib/app`에서만** import 한다. 읽기는 `useDemo()`, 변경은 `actions.*`, 시각은 `useNow()`, 알림은 `notify()`.
+- 렌더 중에 `Date.now()`·`localStorage`를 직접 쓰지 않는다 (하이드레이션 불일치·React Compiler 규칙). 저장소는 `useSyncExternalStore`로 서버에서는 `null`을 돌려준다.
+- 금액·포인트·검토 기준·정산 계산은 `src/lib/app/rules.ts`(순수 함수)에만 두고 단위 테스트를 붙인다. 화면에서 직접 계산하지 않는다.
+- 금액은 micro-USDC **정수**로 다루고 `usdc()`/`parseUsdc()`로 변환한다.
+- 팀원 행동(입금·서명·검토)은 `simulate*` 액션으로 흉내 내고, 화면에는 `DemoBar`("Demo" 표시) 안에만 버튼을 둔다.
+- 모달은 `components/ui/Dialog`(네이티브 `<dialog>`)만 쓴다. **Next 16은 떠난 페이지를 `<Activity>`로 숨긴 채 DOM에 남긴다** — 모달을 직접 만들면 숨겨질 때 닫지 않아 문서 전체가 클릭 불가(inert)가 된다. `Dialog`가 `useLayoutEffect` cleanup으로 처리한다. 숨겨질 때 지워야 하는 로컬 상태도 같은 방식으로 리셋한다 (S3 참고, `node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md`).
+- 동적 라우트에서 `useParams`/`usePathname`을 쓰는 컴포넌트는 Suspense 안에 둔다 (`(workspace)/layout.tsx`가 감싼다).
+- 스타일은 Tailwind 유틸리티. 색은 `globals.css`의 `@theme` 토큰(`bg-card`, `bg-subcard`, `border-line`, `text-ink`, `text-ink-muted`, `bg-brand-soft`, `text-brand-ink`, `bg-success-soft` …)만 쓰고 hex를 직접 쓰지 않는다. 버튼·입력은 `components/ui/styles.ts`의 `btn.*`, `input`, `label`.
 - 패키지 추가는 C만 머지한다 (`pnpm-lock.yaml` 충돌 방지). 다른 사람은 PR에 필요한 패키지를 적어 요청한다.
 
-## 개발
+## 개발·테스트
 
 ```bash
-cp .env.example .env.local   # 기본값 NEXT_PUBLIC_USE_MOCK=true → 프로그램 없이 목업으로 동작
-pnpm dev
-pnpm lint && pnpm build      # PR 전 필수
+pnpm dev                       # http://localhost:3000 → Connect wallet (목업 지갑)
+pnpm lint && pnpm build        # PR 전 필수
+pnpm test                      # Vitest: rules.ts 계산 + store.ts 상태 전이(S4→S16)
+pnpm exec playwright install chromium   # e2e 최초 1회
+pnpm test:e2e                  # Playwright: S1→S16 전체 클릭 흐름 (build 후 3100 포트로 띄움)
 ```
 
-`NEXT_PUBLIC_USE_MOCK`은 **데이터(api)만** 목업으로 바꾼다. 지갑 연결은 항상 실제 지갑(devnet)으로 한다.
-목업(`src/lib/solana/mock.ts`)에는 프로젝트 4개가 있고, 연결한 지갑이 팀장·팀원·비멤버·완료자 역할로 들어간다 (파일 상단 주석 참고). 새로고침하면 초기화된다.
-프로그램이 devnet에 배포되고 C가 `program.ts`를 구현하면 `.env.local`에서 `NEXT_PUBLIC_USE_MOCK=false`로 바꿔 실제 체인과 연결한다.
+- 데모 데이터는 브라우저 `localStorage`(`nfrz-demo-state`)에 저장된다. 처음 상태로 돌리려면 사이드바 하단 지갑 메뉴 → **Reset demo data**.
+- 시드: 연결 지갑 = Minji. Junho가 만든 "Business 101 - Team 3"(3/4명 입금)에 초대받은 상태로 시작한다. 진행 시작 시 Junho의 태스크는 내 검토 대기, Taewoo는 아무것도 하지 않는 무임승차자로 시뮬레이션된다.
+- e2e에서 텍스트·testid로 찾을 때는 숨겨진 Activity 사본과 겹치지 않게 `filter({ visible: true })` 또는 `getByRole`을 쓴다 (`e2e/demo-flow.spec.ts`의 `text()`·`testId()`).
 
-**알려진 위험 (C가 첫날 확인):** `@anchor-lang/core`·web3.js 1.x는 브라우저에서 `Buffer`를 쓴다. 실연결 시 `Buffer is not defined`가 나면 `buffer` 패키지 폴리필을 `wallet.tsx` 상단에 추가한다.
+## 실연결로 넘어갈 때
+
+1. 위 "시안 vs INTERFACE" 차이를 팀이 결정하고 `[interface]` PR로 INTERFACE.md·프로그램을 맞춘다.
+2. `src/lib/app/store.ts`의 `actions.*`를 `src/lib/solana`의 `NfrzApi` 호출로 바꾸고(목업은 `NEXT_PUBLIC_USE_MOCK=true`일 때만), 오프체인 데이터(업무 스타일·AI 초안·증빙)는 저장 위치를 정한다.
+3. `app/layout.tsx`에서 `NfrzProvider`로 감싸고 S1을 실제 지갑 연결로 바꾼다. `@anchor-lang/core`가 브라우저에서 `Buffer`를 요구하면 `buffer` 폴리필을 추가한다.

@@ -23,8 +23,8 @@ custom-panic = []
 [dependencies]
 anchor-lang = "1.2.2"
 
-[dev-dependencies]
-litesvm = "0.15"
+# LiteSVM은 시나리오 테스트를 실제로 작성할 때 버전이 맞는 Cargo.lock과 함께 추가한다.
+# (litesvm 0.15 + 최신 solana-clock 조합은 wincode 0.5/0.6 충돌로 `cargo test`가 깨진다)
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }

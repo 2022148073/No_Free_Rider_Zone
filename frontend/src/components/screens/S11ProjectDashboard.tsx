@@ -1,0 +1,86 @@
+"use client";
+
+// S11 / Project dashboard. 칸반 보드 → 카드 클릭 시 S12(상세·제출) 또는 S13(검토). 마감 처리 후 S14. 소유자: D
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { Breadcrumb, ProjectGate } from "@/components/project/ProjectGate";
+import { AgreementLink, TeamStrip } from "@/components/project/TeamStrip";
+import { TaskBoard } from "@/components/task/TaskBoard";
+import { DemoBar, ProjectStatusPill } from "@/components/ui/Badges";
+import { Dialog, DialogTitle } from "@/components/ui/Dialog";
+import { Icon } from "@/components/ui/Icon";
+import { btn } from "@/components/ui/styles";
+import { actions, daysLeft, ME, routes, useNow, type Project } from "@/lib/app";
+
+export function S11ProjectDashboard() {
+  return <ProjectGate allowed={["active"]}>{(p) => <Dashboard project={p} />}</ProjectGate>;
+}
+
+function Dashboard({ project: p }: { project: Project }) {
+  const router = useRouter();
+  const now = useNow();
+  const [confirm, setConfirm] = useState(false);
+  const myOpen = p.tasks.filter((t) => t.assignee === ME.wallet && t.status !== "done").length;
+
+  return (
+    <section aria-labelledby="project-title">
+      <Breadcrumb project={p} />
+      <div className="mb-[22px] flex flex-wrap items-center justify-between gap-[18px]">
+        <h2 id="project-title" className="text-[28px] font-bold tracking-tight max-[680px]:text-[23px]">
+          {p.name}
+        </h2>
+        <div className="flex shrink-0 items-center gap-2">
+          <ProjectStatusPill status={p.status} />
+          <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-subcard px-2.5 py-1.5 text-xs font-medium text-ink-soft">
+            <Icon name="clock" className="size-3.5" />
+            {daysLeft(p.deadline, now)}
+          </span>
+        </div>
+      </div>
+
+      <TeamStrip project={p} />
+      <TaskBoard project={p} />
+
+      <p className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-dim">
+        <Icon name="info" className="size-3.5" />
+        <span>Expected refunds assume all assigned work is approved. Confirmed points are recorded after review.</span>
+        <span className="ml-auto">
+          <AgreementLink project={p} />
+        </span>
+      </p>
+
+      <div className="mt-5">
+        <DemoBar note="Teammates’ progress is simulated. Fast-forward to the deadline to open the cleanup period.">
+          <button type="button" className={btn.secondary} onClick={() => setConfirm(true)}>
+            Fast-forward to deadline
+          </button>
+        </DemoBar>
+      </div>
+
+      <Dialog open={confirm} onClose={() => setConfirm(false)} labelledBy="ff-title" className="w-[min(460px,calc(100%-32px))]">
+        <DialogTitle id="ff-title">End the work period?</DialogTitle>
+        <p className="text-sm leading-relaxed text-ink-muted">
+          The project moves to a 2-day cleanup period. Unfinished tasks can then be taken over by any teammate.
+          {myOpen > 0 && ` You still have ${myOpen} unfinished task${myOpen === 1 ? "" : "s"} — you can finish them during cleanup.`}
+        </p>
+        <div className="mt-5 flex justify-end gap-2.5">
+          <button type="button" className={btn.secondary} onClick={() => setConfirm(false)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={btn.primary}
+            onClick={() => {
+              actions.endWorkPeriod(p.id);
+              router.push(routes.cleanup(p.id));
+            }}
+          >
+            Start cleanup period
+          </button>
+        </div>
+      </Dialog>
+    </section>
+  );
+}
