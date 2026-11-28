@@ -63,13 +63,14 @@ function Cleanup({ project: p }: { project: Project }) {
       <TeamStrip project={p} />
       <TaskBoard project={p} onTakeOver={(t) => setDetailId(t.id)} />
 
-      <p className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-dim">
+      {/* <p>가 아니라 <div>: AgreementLink가 <dialog>를 그리므로 <p> 안에 둘 수 없다 */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-dim">
         <Icon name="info" className="size-3.5" />
         <span>Unfinished work at settlement is split among teammates who completed all of their own tasks.</span>
         <span className="ml-auto">
           <AgreementLink project={p} />
         </span>
-      </p>
+      </div>
 
       <div className="mt-5">
         <DemoBar note="Settlement normally runs when the cleanup period ends.">
