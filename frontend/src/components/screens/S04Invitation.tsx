@@ -15,6 +15,7 @@ import {
   needsMyReview,
   notify,
   routes,
+  sessionName,
   usdc,
   useDemo,
   useNow,
@@ -74,6 +75,7 @@ export function S04Invitation() {
 function InvitationCard({ invitation, project: p }: { invitation: Invitation; project: Project }) {
   const router = useRouter();
   const now = useNow();
+  const state = useDemo();
   const [agree, setAgree] = useState(true);
   const full = p.members.length >= p.teamSize;
 
@@ -107,7 +109,7 @@ function InvitationCard({ invitation, project: p }: { invitation: Invitation; pr
                 {m.name}
               </span>
             ))}
-            <span className="rounded-lg border border-dashed border-brand-light bg-subcard px-3 py-2 text-[13px] text-brand-ink">{ME.name} · You</span>
+            <span className="rounded-lg border border-dashed border-brand-light bg-subcard px-3 py-2 text-[13px] text-brand-ink">{state ? sessionName(state) : ME.name} · You</span>
           </div>
           <p className="mt-4 text-xs text-ink-dim">Invited by {memberName(p, invitation.from)}</p>
         </article>

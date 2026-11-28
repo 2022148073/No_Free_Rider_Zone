@@ -84,7 +84,8 @@ Solana 실연결용 계층(`src/lib/solana/`)은 뼈대만 있고 지금은 쓰�
 - 흐름: **Connect wallet** → 지갑 선택 모달 → 지갑에서 승인 → `actions.connect(주소)`로 세션 시작 → S2. 새로고침하면 마지막 지갑에 자동 재연결된다. 이미 연결돼 있으면 버튼이 "Continue as 7xK2...9fQ"로 바뀐다.
 - **Explore with a demo wallet**: 지갑 없이 목업 세션으로 들어간다 (심사·시연용). `NEXT_PUBLIC_DEMO_WALLET=false`면 숨긴다.
 - `AppShell`이 실제 지갑 세션을 동기화한다: 지갑 앱에서 계정을 바꾸면 세션 주소도 바뀌고, 지갑 쪽에서 연결을 끊으면 S1로 돌아간다. 사이드바 지갑 메뉴의 Disconnect는 세션과 지갑 연결을 모두 끊는다.
-- **데이터상 "나"는 어떤 지갑으로 연결해도 시드의 Minji(`ME`)다.** 화면에 보이는 지갑 주소만 실제 주소다. 프로그램 연동 단계에서 `ME` 대신 연결된 주소를 쓰도록 바꾼다.
+- **표시 이름**: 실제 지갑으로 처음 연결하면 `DisplayNameDialog`(AppShell)가 이름을 받는다. 이름을 정하기 전에는 닫을 수 없다(Disconnect만 가능). 지갑이 Wallet Standard 계정 `label`을 주면 기본값으로 채운다 (`useWalletConnection().accountLabel`; Phantom이 채워 주는지는 미확인). 이름은 지갑 주소별로 `DemoState.profiles`에 저장되고, 같은 지갑은 다시 묻지 않는다. 사이드바·상단 바는 이름 + 짧은 주소를 보여 준다. 데모 지갑은 Minji 고정.
+- **데이터상 "나"는 어떤 지갑으로 연결해도 시드의 `ME` 멤버다.** 이름만 세션 이름(`sessionName()`)으로 바뀐다. 이름은 아직 이 브라우저에만 있어 팀원에게 공유되지 않는다 — 프로그램 연동 시 멤버 정보에 이름을 저장하고, `ME` 대신 연결된 주소를 쓰도록 바꾼다.
 - 서명 기반 로그인(Sign-In With Solana)은 하지 않는다. 백엔드가 없고, 온체인 동작은 어차피 지갑 서명이 필요하기 때문이다.
 - **알려진 dev 한계**: `pnpm dev`에서는 지갑 앱 쪽에서 연결을 끊어도 감지되지 않을 수 있다. React StrictMode가 dev에서 effect를 두 번 돌리면서 wallet-adapter의 지갑 이벤트 구독이 해제되는 것으로 보인다. 프로덕션 빌드(`pnpm build && pnpm start`)에서는 정상 동작하는 것을 e2e로 확인했다.
 

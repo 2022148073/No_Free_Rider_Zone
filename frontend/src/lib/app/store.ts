@@ -146,6 +146,25 @@ export function useToast(): string | null {
   );
 }
 
+// ---------- 세션 이름 ----------
+
+/** 세션 사용자의 표시 이름. 데모 지갑은 시드 이름(Minji), 실제 지갑은 처음 연결 때 입력한 이름 */
+export function sessionName(s: DemoState): string {
+  if (!s.wallet || s.wallet === ME.wallet) return ME.name;
+  return s.profiles?.[s.wallet]?.name ?? ME.name;
+}
+
+/** 실제 지갑으로 연결했는데 아직 이름을 정하지 않았는지 */
+export function needsDisplayName(s: DemoState): boolean {
+  return !!s.wallet && s.wallet !== ME.wallet && !s.profiles?.[s.wallet];
+}
+
+/** 목업 데이터의 "나"(ME 멤버)를 세션 이름으로 바꾼다. 체인 연동 전까지 데이터상 나는 항상 ME다 */
+function applySessionName(s: DemoState) {
+  const name = sessionName(s);
+  for (const p of s.projects) for (const m of p.members) if (m.wallet === ME.wallet) m.name = name;
+}
+
 // ---------- 내부 헬퍼 ----------
 
 function rid(prefix: string) {
@@ -243,7 +262,18 @@ export const actions = {
    * 화면 데이터의 "나"는 지갑과 관계없이 시드의 Minji(ME)다 — 체인 연동 전까지 목업 데이터를 그대로 쓰기 위함.
    */
   connect(address: string = ME.wallet) {
-    update((s) => void (s.wallet = address));
+    update((s) => {
+      s.wallet = address;
+      applySessionName(s);
+    });
+  },
+
+  /** 지갑의 표시 이름 저장 (처음 연결 시). 현재 세션 지갑이면 화면의 "나"에도 바로 반영 */
+  setDisplayName(address: string, name: string) {
+    update((s) => {
+      s.profiles = { ...s.profiles, [address]: { name: name.trim() } };
+      applySessionName(s);
+    });
   },
 
   disconnect() {
@@ -252,8 +282,11 @@ export const actions = {
 
   /** 데모 데이터를 처음 상태로 되돌린다 (연결은 유지) */
   reset() {
+    const prev = getSnapshot();
     const fresh = seedState(Date.now());
-    fresh.wallet = getSnapshot().wallet;
+    fresh.wallet = prev.wallet;
+    fresh.profiles = prev.profiles;
+    applySessionName(fresh);
     commit(fresh);
   },
 
@@ -282,7 +315,10 @@ export const actions = {
       inviteCode: `${slugify(input.name)}-${Math.random().toString(36).slice(2, 6)}`,
       draft: null,
     };
-    update((s) => void s.projects.unshift(project));
+    update((s) => {
+      project.members[0].name = sessionName(s);
+      s.projects.unshift(project);
+    });
     return project;
   },
 
@@ -290,7 +326,7 @@ export const actions = {
   joinProject(id: string) {
     updateProject(id, (p, s) => {
       if (p.status !== "recruiting" || meIn(p) || p.members.length >= p.teamSize) return;
-      p.members.push({ ...demoMember(ME), workingStyle: null });
+      p.members.push({ ...demoMember(ME), name: sessionName(s), workingStyle: null });
       s.invitations = s.invitations.filter((i) => i.projectId !== id);
     });
   },
