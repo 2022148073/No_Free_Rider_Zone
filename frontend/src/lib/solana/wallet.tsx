@@ -1,14 +1,16 @@
 "use client";
 
-// 지갑 연결 Provider. 앱 전체에서 `useNfrz()`로 wallet·api를 얻는다. 소유자: C
-// 지갑은 Wallet Standard 자동 감지(Phantom, Solflare, Backpack 등)라 어댑터를 따로 등록하지 않는다.
-// NEXT_PUBLIC_USE_MOCK은 데이터(api)만 목업으로 바꾸고 지갑 연결은 항상 실제로 한다.
+// 지갑 연결 Provider. 소유자: C
+// - 지갑은 Wallet Standard 자동 감지(Phantom, Solflare, Backpack 등)라 어댑터를 따로 등록하지 않는다.
+// - 화면은 `useWalletConnection()`으로 연결 상태·주소를 얻고 연결 모달을 연다.
+// - `useNfrz().api`(체인 API)는 프로그램 연동 단계에서 쓴다. 지금 화면 데이터는 @/lib/app 목업.
 
+import type { WalletError } from "@solana/wallet-adapter-base";
 import { ConnectionProvider, WalletProvider, useAnchorWallet, useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
+import { WalletModalProvider, useWalletModal } from "@solana/wallet-adapter-react-ui";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import dynamic from "next/dynamic";
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 
 import { RPC_URL, USE_MOCK } from "./config";
 import { createMockApi } from "./mock";
@@ -23,10 +25,11 @@ interface NfrzContextValue {
 
 const NfrzContext = createContext<NfrzContextValue | null>(null);
 
-export function NfrzProvider({ children }: { children: ReactNode }) {
+export function NfrzProvider({ children, onError }: { children: ReactNode; onError?: (error: WalletError) => void }) {
   return (
     <ConnectionProvider endpoint={RPC_URL}>
-      <WalletProvider wallets={[]} autoConnect>
+      {/* autoConnect: 모달에서 지갑을 고르면 바로 연결하고, 새로고침 시 마지막 지갑에 자동 재연결 */}
+      <WalletProvider wallets={[]} autoConnect onError={onError}>
         <WalletModalProvider>
           <ApiProvider>{children}</ApiProvider>
         </WalletModalProvider>
@@ -56,6 +59,42 @@ export function useNfrz(): NfrzContextValue {
   const ctx = useContext(NfrzContext);
   if (!ctx) throw new Error("useNfrz는 NfrzProvider 안에서만 쓸 수 있습니다.");
   return ctx;
+}
+
+export interface WalletConnection {
+  /** 연결된 지갑 주소 (base58). 미연결이면 null */
+  address: string | null;
+  connected: boolean;
+  /** 연결·자동 재연결 진행 중 */
+  connecting: boolean;
+  /** 선택한 지갑 이름 (예: "Phantom") */
+  walletName: string | null;
+  /** 지갑 선택 모달 열기. 지갑을 고르면 autoConnect로 연결된다 */
+  openModal: () => void;
+  disconnect: () => Promise<void>;
+}
+
+/** 화면에서 쓰는 지갑 연결 상태 */
+export function useWalletConnection(): WalletConnection {
+  const { publicKey, connected, connecting, wallet, disconnect } = useWallet();
+  const { setVisible } = useWalletModal();
+  const openModal = useCallback(() => setVisible(true), [setVisible]);
+  const safeDisconnect = useCallback(async () => {
+    try {
+      await disconnect();
+    } catch {
+      // 이미 끊긴 경우 등은 무시
+    }
+  }, [disconnect]);
+
+  return {
+    address: publicKey?.toBase58() ?? null,
+    connected,
+    connecting,
+    walletName: wallet?.adapter.name ?? null,
+    openModal,
+    disconnect: safeDisconnect,
+  };
 }
 
 /** 지갑 연결 버튼. SSR 하이드레이션 불일치를 피하려고 클라이언트에서만 렌더링한다. */

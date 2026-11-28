@@ -3,4 +3,5 @@ export * from "./config";
 export * from "./errors";
 export * from "./format";
 export * from "./types";
-export { NfrzProvider, useNfrz, WalletButton } from "./wallet";
+export { NfrzProvider, useNfrz, useWalletConnection, WalletButton } from "./wallet";
+export type { WalletConnection } from "./wallet";

@@ -111,3 +111,15 @@ describe("demo flow (mock)", () => {
     expect(t.reviews).toHaveLength(0);
   });
 });
+
+describe("session wallet", () => {
+  it("starts a session with a real wallet address or the demo wallet", () => {
+    actions.reset();
+    actions.connect("RealWa11etAddress1111111111111111111111111");
+    expect(getDemoState().wallet).toBe("RealWa11etAddress1111111111111111111111111");
+    actions.disconnect();
+    expect(getDemoState().wallet).toBeNull();
+    actions.connect();
+    expect(getDemoState().wallet).toBe(ME.wallet);
+  });
+});

@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 test("S1 → S16 full demo flow", async ({ page }) => {
   // S1 Connect wallet → S2
   await expect(page.getByRole("heading", { name: "No Free Rider Zone" })).toBeVisible();
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("button", { name: "Explore with a demo wallet" }).click();
   await expect(page).toHaveURL(/\/projects$/);
 
   // S2 My Projects
@@ -161,7 +161,7 @@ test("S1 → S16 full demo flow", async ({ page }) => {
 test("state survives a reload and the wallet guard redirects to S1", async ({ page }) => {
   await page.goto("/projects");
   await expect(page).toHaveURL(/\/$/);
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("button", { name: "Explore with a demo wallet" }).click();
   await page.getByRole("link", { name: "View invitation" }).click();
   await page.getByRole("button", { name: "Join with 10 USDC deposit" }).click();
   await expect(page).toHaveURL(/\/waiting$/);

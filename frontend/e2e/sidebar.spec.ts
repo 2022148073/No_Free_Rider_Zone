@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.localStorage.clear());
   await page.reload();
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("button", { name: "Explore with a demo wallet" }).click();
   await expect(page).toHaveURL(/\/projects$/);
 });
 
@@ -49,7 +49,7 @@ test("How it works opens and closes a dialog", async ({ page }) => {
 
 test("wallet menu disconnects back to S1", async ({ page }) => {
   const nav = sidebar(page);
-  await nav.getByRole("button", { name: /Connected wallet/ }).click();
+  await nav.getByRole("button", { name: /Demo wallet/ }).click();
   await nav.getByRole("button", { name: "Disconnect" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
