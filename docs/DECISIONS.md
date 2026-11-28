@@ -18,3 +18,4 @@
 | 11 | 2026-11-24 | Trunk 기반 브랜치 + squash merge | 6일짜리 프로젝트에 develop 브랜치는 오버헤드 | 제안 |
 | 12 | 2026-11-24 | 개인 테스트는 LiteSVM·로컬 검증기, devnet 배포는 D만 | 프로그램 ID(`declare_id!`) 충돌 방지 | 제안 |
 | 13 | 2026-11-24 | 지갑은 Wallet Standard 자동 감지(Phantom, Solflare, Backpack 등), 별도 어댑터 패키지 없음 | 최신 지갑은 모두 Wallet Standard 지원. 의존성 최소화 | 제안 |
+| 14 | 2026-11-28 | 프런트 S1~S16은 HTML 시안 규칙(USDC·포인트 배분·전원 서명·2/3 검토·인수인계)으로 목업 구현. INTERFACE.md v0.1과의 차이는 frontend/CLAUDE.md 표에 정리, 실연결 전 팀 결정 필요 | 마감 전 시연 가능한 화면을 프로그램 개발과 독립적으로 완성 | 제안 |

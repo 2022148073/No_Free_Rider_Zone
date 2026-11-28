@@ -1,0 +1,209 @@
+"use client";
+
+// S3 / Create project. S2 위에 뜨는 모달. 생성하면 초대 링크를 보여 주고 S5(대기실)로 이어진다. 소유자: C
+
+import { useRouter } from "next/navigation";
+import { useLayoutEffect, useState } from "react";
+
+import { Dialog } from "@/components/ui/Dialog";
+import { Icon } from "@/components/ui/Icon";
+import { btn, cn, input, label } from "@/components/ui/styles";
+import { actions, DEFAULT_DEPOSIT_UNITS, parseUsdc, routes, usdc, type Project } from "@/lib/app";
+
+const NAME_MAX = 100;
+const SIZE_MIN = 2;
+const SIZE_MAX = 6;
+
+export function S03CreateProject() {
+  const router = useRouter();
+  const [created, setCreated] = useState<Project | null>(null);
+  const close = () => router.push(routes.projects);
+
+  // 다른 화면으로 가면(Activity로 숨겨짐) 결과 화면을 지워, 다음에 열 때 새 폼이 보이게 한다
+  useLayoutEffect(() => () => setCreated(null), []);
+
+  return created ? <CreatedDialog project={created} onClose={close} onOpen={() => router.push(routes.waiting(created.id))} /> : <CreateDialog onClose={close} onCreated={setCreated} />;
+}
+
+function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (p: Project) => void }) {
+  const [name, setName] = useState("");
+  const [deadlineDays, setDeadlineDays] = useState(7);
+  const [deposit, setDeposit] = useState(String(DEFAULT_DEPOSIT_UNITS / 1_000_000));
+  const [size, setSize] = useState(4);
+  const [windowHours, setWindowHours] = useState(48);
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const depositUnits = parseUsdc(deposit);
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return setError("Enter a project name.");
+    if (depositUnits === null || depositUnits < 10_000) return setError("Enter a deposit of at least 0.01 USDC (up to 2 decimals).");
+    const project = actions.createProject({ name, description, depositUnits, teamSize: size, deadlineDays, depositWindowHours: windowHours });
+    onCreated(project);
+  };
+
+  return (
+    <Dialog open onClose={onClose} labelledBy="create-title" className="w-[min(1040px,calc(100%-40px))] p-0">
+      <div className="flex h-[42px] items-center gap-2.5 bg-sidebar px-[18px] text-xs text-ink-muted">
+        <Icon name="file" className="size-4 text-brand-light" />
+        My Projects &nbsp;/&nbsp; New project
+        <span className="ml-auto rounded-[5px] bg-input px-2 py-1.5 text-[10px]">Esc</span>
+        <button type="button" className={btn.icon} onClick={onClose} aria-label="Close">
+          <Icon name="x" className="size-[18px]" />
+        </button>
+      </div>
+      <form onSubmit={submit} className="px-[39px] pb-6 pt-[26px] max-[960px]:p-6 max-[680px]:p-[18px]">
+        <h2 id="create-title" className="mb-2 text-[28px] font-semibold tracking-tight">
+          Create project
+        </h2>
+        <p className="mb-[34px] text-sm text-ink-muted max-[680px]:mb-5">Set the basics. Your team will agree on the tasks together.</p>
+
+        <div className="grid grid-cols-[minmax(0,1.89fr)_minmax(0,1fr)] items-start gap-6 max-[680px]:grid-cols-1">
+          <section className="rounded-[9px] border border-line-strong bg-subcard px-[23px] pb-[30px] pt-5 max-[960px]:p-[18px]">
+            <h3 className="mb-3 text-base font-semibold">Project details</h3>
+            <div className="grid grid-cols-2 gap-x-5 gap-y-[18px] max-[680px]:gap-3">
+              <div className="col-span-2">
+                <label htmlFor="project-name" className={label}>
+                  Project name
+                </label>
+                <input id="project-name" required maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} placeholder="Business 101 - Team 3" className={cn(input, "bg-panel")} />
+              </div>
+              <div>
+                <label htmlFor="deadline" className={label}>
+                  Deadline
+                </label>
+                <select id="deadline" value={deadlineDays} onChange={(e) => setDeadlineDays(Number(e.target.value))} className={cn(input, "bg-panel")}>
+                  {[3, 7, 14, 30].map((d) => (
+                    <option key={d} value={d}>
+                      In {d} days
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="deposit" className={label}>
+                  Deposit per person
+                </label>
+                <div className={cn(input, "flex items-center gap-1.5 bg-panel py-0")}>
+                  <input id="deposit" inputMode="decimal" required value={deposit} onChange={(e) => setDeposit(e.target.value)} className="min-h-10 w-full min-w-0 bg-transparent outline-none" />
+                  <span className="text-[11px] text-ink-muted">USDC</span>
+                </div>
+              </div>
+              <div>
+                <span className={label} id="size-label">
+                  Team size ({SIZE_MIN}–{SIZE_MAX})
+                </span>
+                <div role="group" aria-labelledby="size-label" className={cn(input, "flex items-center justify-between bg-panel p-1")}>
+                  <button type="button" className="size-8 rounded-[5px] bg-input text-xl text-ink-muted disabled:opacity-45" aria-label="Decrease team size" disabled={size <= SIZE_MIN} onClick={() => setSize(size - 1)}>
+                    −
+                  </button>
+                  <output aria-live="polite" className="font-medium">
+                    {size}
+                  </output>
+                  <button type="button" className="size-8 rounded-[5px] bg-input text-xl text-ink-muted disabled:opacity-45" aria-label="Increase team size" disabled={size >= SIZE_MAX} onClick={() => setSize(size + 1)}>
+                    +
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="deposit-window" className={label}>
+                  Deposit window
+                </label>
+                <select id="deposit-window" value={windowHours} onChange={(e) => setWindowHours(Number(e.target.value))} className={cn(input, "bg-panel")}>
+                  {[24, 48, 72].map((h) => (
+                    <option key={h} value={h}>
+                      {h} hours
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="description" className={label}>
+                  Description (optional)
+                </label>
+                <textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Business 101 group assignment" className={cn(input, "h-[98px] resize-y bg-panel")} />
+              </div>
+            </div>
+          </section>
+
+          <div>
+            <section className="rounded-[9px] border border-line-strong bg-subcard p-[23px] max-[960px]:p-[18px]">
+              <p className="mb-[26px] text-[10px] font-semibold uppercase text-ink-muted">Your project pool</p>
+              <p className="mb-2.5 break-words text-4xl font-bold tracking-tight" data-testid="pool-amount">
+                {usdc((depositUnits ?? 0) * size)}
+              </p>
+              <p className="mb-5 text-sm text-ink-soft">
+                {size} people × {usdc(depositUnits ?? 0)}
+              </p>
+              <div className="mb-9 flex items-start gap-3 border-t border-line-strong pt-5 text-xs leading-relaxed text-ink-muted max-[680px]:mb-5">
+                <Icon name="lock" className="mt-0.5 size-4 text-brand-light" />
+                <span>
+                  Everyone deposits the same amount.
+                  <br />
+                  Funds stay locked until settlement.
+                </span>
+              </div>
+              {error && (
+                <p role="alert" className="mb-3 text-xs text-danger-ink">
+                  {error}
+                </p>
+              )}
+              <button type="submit" className={cn(btn.primary, "h-11 w-full")}>
+                Create and get invite link
+              </button>
+            </section>
+            <p className="mt-5 flex items-center gap-2.5 text-[11px] text-ink-muted">
+              <Icon name="lock" className="size-[15px] text-ink-dim" />
+              You will confirm the project setup with your wallet (mock).
+            </p>
+          </div>
+        </div>
+
+        <footer className="mt-[26px] flex items-center gap-3">
+          <button type="button" className={cn(btn.secondary, "min-w-[98px]")} onClick={onClose}>
+            Cancel
+          </button>
+          <small className="ml-auto text-[11px] text-ink-dim">Your project list stays open in the background.</small>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}
+
+function CreatedDialog({ project, onClose, onOpen }: { project: Project; onClose: () => void; onOpen: () => void }) {
+  const link = `https://nofreerider.zone/join/${project.inviteCode}`;
+  const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied("done");
+    } catch {
+      setCopied("failed");
+    }
+  };
+
+  return (
+    <Dialog open onClose={onClose} labelledBy="created-title" className="w-[min(440px,calc(100%-32px))]">
+      <h2 id="created-title" className="mb-3 text-[21px] font-bold">
+        Project created
+      </h2>
+      <p className="text-[13px] leading-relaxed text-ink-muted">
+        <strong className="text-ink">{project.name}</strong> was added to My Projects. Share this invite link with your team.
+      </p>
+      <input readOnly value={link} aria-label="Invite link" className={cn(input, "my-3")} onFocus={(e) => e.target.select()} />
+      <p className="text-xs text-ink-dim">Mock project · no wallet transaction or real invitation was created.</p>
+      {copied === "failed" && <p className="mt-2 text-xs text-warning-ink">Copy unavailable. Select the link to copy it manually.</p>}
+      <div className="mt-5 flex justify-end gap-2.5">
+        <button type="button" className={btn.secondary} onClick={copy}>
+          {copied === "done" ? "Copied!" : "Copy link"}
+        </button>
+        <button type="button" className={btn.primary} onClick={onOpen}>
+          Open waiting room
+        </button>
+      </div>
+    </Dialog>
+  );
+}

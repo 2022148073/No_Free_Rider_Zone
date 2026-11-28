@@ -53,12 +53,15 @@ No_Free_Rider_Zone/
 ├── frontend/                     # Next.js 16 (App Router) + Tailwind 4
 │   ├── CLAUDE.md
 │   └── src/
-│       ├── app/                  # 라우트 (페이지별 담당 §3)
+│       ├── app/                  # 라우트. page.tsx는 화면 컴포넌트를 import만 한다
 │       ├── components/
-│       │   ├── ui/               # 공용 버튼·헤더·지갑 버튼     (C)
-│       │   ├── project/          # 프로젝트 카드·상태 배지·진행률 (D)
-│       │   └── task/             # 태스크 보드·카드·검토 UI      (D)
-│       └── lib/solana/           # ★ 체인 접근 계층 (C). 페이지는 여기만 import
+│       │   ├── screens/          # S1~S16 화면 하나당 파일 하나 (S01~S06: C, S07~S16: D)
+│       │   ├── shell/            # 사이드바·상단 바               (C)
+│       │   ├── ui/               # Dialog·아이콘·배지·공용 클래스 (C)
+│       │   ├── project/          # 단계 게이트·팀 현황            (D)
+│       │   └── task/             # 칸반 보드·태스크 편집          (D)
+│       ├── lib/app/              # 화면 목업: 타입·규칙·저장소 (C). 현재 화면은 여기만 import
+│       └── lib/solana/           # ★ 실연결용 체인 접근 계층 (C, 아직 미사용)
 │           ├── types.ts          # ★ INTERFACE.md와 1:1 (공유)
 │           ├── config.ts         # 클러스터·RPC·프로그램 ID
 │           ├── wallet.tsx        # Wallet Adapter Provider + useNfrz()
@@ -74,8 +77,10 @@ No_Free_Rider_Zone/
 |---|---|---|
 | **A — Program Core** | 프로젝트·보증금·정산, 툴체인 | `anchor/{Anchor.toml,Cargo.toml,rust-toolchain.toml}`, `src/vault.rs`, `src/instructions/{project,settle}.rs`, `scripts/{build-program,sync-idl}.sh` |
 | **B — Program Task & Test** | 태스크 생명주기, 테스트 | `src/instructions/task.rs`, `programs/no_free_rider/tests/**` |
-| **C — Frontend Core** | 지갑, 체인 계층, 프로젝트 생성·참여·상세 | `frontend/src/lib/solana/**`, `app/page.tsx`, `app/projects/{page.tsx,new/**}`, `app/projects/[address]/page.tsx`, `components/ui/**`, `frontend/package.json` |
-| **D — Frontend Experience & Delivery** | 태스크 보드·검토 화면, 디자인, 배포, README, 데모 | `app/projects/[address]/tasks/**`, `components/{project,task}/**`, `globals.css`의 `@theme` 토큰, `public/**`, `scripts/deploy-devnet.sh`, `README.md` |
+| **C — Frontend Core** | 지갑, 체인·목업 계층, S1~S6 (연결·프로젝트·초대·대기실·업무 스타일) | `frontend/src/lib/{app,solana}/**`, `components/screens/S01~S06`, `components/{shell,ui}/**`, `frontend/package.json` |
+| **D — Frontend Experience & Delivery** | S7~S16 (합의서·AI 초안·서명·보드·제출·검토·정리·정산·보고서), 디자인, 배포, README, 데모 | `components/screens/S07~S16`, `components/{project,task}/**`, `globals.css`의 `@theme` 토큰, `public/**`, `scripts/deploy-devnet.sh`, `README.md` |
+
+> 화면별 경로와 상세 소유는 `frontend/CLAUDE.md` "화면과 경로"·"구조와 소유" 표를 따른다.
 
 **규칙**
 - 남의 소유 파일은 수정하지 않는다. 필요하면 소유자에게 요청하거나, PR에 소유자를 리뷰어로 지정한다.
@@ -143,11 +148,12 @@ cargo test -p no_free_rider --test '*'  # LiteSVM 시나리오 (build-program.sh
 # 프런트
 cd frontend
 cp .env.example .env.local              # 최초 1회
-pnpm dev                                # NEXT_PUBLIC_USE_MOCK=true면 목업 데이터로 동작
-pnpm lint && pnpm build
+pnpm dev                                # 현재 S1~S16 화면은 목업 데이터로 동작 (frontend/CLAUDE.md)
+pnpm lint && pnpm test && pnpm build
+pnpm test:e2e                           # S1→S16 클릭 흐름 (Playwright)
 ```
 
-CI(`.github/workflows/ci.yml`)는 PR마다 프로그램 check/단위 테스트, 프런트 lint/build를 돌린다. `anchor build`와 LiteSVM 시나리오는 로컬에서 실행한다.
+CI(`.github/workflows/ci.yml`)는 PR마다 프로그램 check/단위 테스트, 프런트 lint/test/build를 돌린다. `anchor build`와 LiteSVM 시나리오는 로컬에서 실행한다.
 
 **처음 세팅 (각자 1회)**
 ```bash
