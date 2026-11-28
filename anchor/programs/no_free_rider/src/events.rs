@@ -6,35 +6,65 @@ use anchor_lang::prelude::*;
 pub struct ProjectCreated {
     pub project: Pubkey,
     pub leader: Pubkey,
-    pub name: String,
+    pub project_id: u64,
     pub deposit_lamports: u64,
-    pub deadline: i64,
+    pub team_size: u8,
 }
 
 #[event]
 pub struct MemberJoined {
     pub project: Pubkey,
     pub member: Pubkey,
+    pub deposited: u64,
 }
 
 #[event]
 pub struct MembersLocked {
     pub project: Pubkey,
-    pub member_count: u8,
+    pub pool: u64,
 }
 
 #[event]
-pub struct TaskCreated {
+pub struct TaskSaved {
     pub project: Pubkey,
     pub task: Pubkey,
     pub index: u32,
     pub assignee: Pubkey,
+    pub points: u16,
+    pub content_hash: [u8; 32],
+}
+
+#[event]
+pub struct TaskRemoved {
+    pub project: Pubkey,
+    pub task: Pubkey,
+    pub index: u32,
+}
+
+#[event]
+pub struct AgreementProposed {
+    pub project: Pubkey,
+    pub agreement_hash: [u8; 32],
+    pub version: u32,
+}
+
+#[event]
+pub struct AgreementSigned {
+    pub project: Pubkey,
+    pub member: Pubkey,
+    pub agreement_hash: [u8; 32],
+}
+
+#[event]
+pub struct ChangesRequested {
+    pub project: Pubkey,
+    pub member: Pubkey,
 }
 
 #[event]
 pub struct ProjectStarted {
     pub project: Pubkey,
-    pub task_count: u32,
+    pub agreement_hash: [u8; 32],
 }
 
 #[event]
@@ -42,7 +72,7 @@ pub struct TaskSubmitted {
     pub project: Pubkey,
     pub task: Pubkey,
     pub assignee: Pubkey,
-    pub submission_uri: String,
+    pub submission_hash: [u8; 32],
 }
 
 #[event]
@@ -51,14 +81,31 @@ pub struct TaskReviewed {
     pub task: Pubkey,
     pub reviewer: Pubkey,
     pub approved: bool,
+    pub approvals: u8,
+    /// 이번 승인으로 완료되어 지급된 금액 (아니면 0)
     pub refunded: u64,
+}
+
+#[event]
+pub struct CleanupStarted {
+    pub project: Pubkey,
+    pub cleanup_ends_at: i64,
+}
+
+#[event]
+pub struct TaskTakenOver {
+    pub project: Pubkey,
+    pub task: Pubkey,
+    pub from: Pubkey,
+    pub to: Pubkey,
 }
 
 #[event]
 pub struct ProjectSettled {
     pub project: Pubkey,
     pub settlement_pool: u64,
-    pub completed_members: u8,
+    pub recipients: u8,
+    pub settle_all: bool,
 }
 
 #[event]

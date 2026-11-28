@@ -1,73 +1,88 @@
-# Program Interface (v0.1)
+# Program Interface (v0.2)
 
 > **단일 진실 공급원.** 이 문서, `anchor/programs/no_free_rider/src/{lib,state,errors,events,constants}.rs`, `frontend/src/lib/solana/types.ts`는 항상 1:1로 일치해야 한다.
 > 변경 절차는 루트 `CLAUDE.md` §5. 변경 이력은 맨 아래에 적는다.
+> v0.2는 **프런트 목업의 비즈니스 규칙**(`frontend/src/lib/app/rules.ts`, `store.ts`)을 기준으로 한다. 단 보증금은 USDC 대신 **SOL**.
 
 ## 공통 규칙
 
 - 프로그램: `no_free_rider` (Anchor 1.2.x), 클러스터 devnet. 프로그램 ID는 `anchor/Anchor.toml`.
-- 금액은 **lamports(u64)**. 프런트에서는 `bigint`로 다루고 `Number`로 계산하지 않는다. 1 SOL = 1,000,000,000 lamports.
-- 시각은 **Unix 초(i64)** (`Clock::get()?.unix_timestamp`). 프런트에서는 `number`.
-- 문자열 상한은 **바이트** 기준이다. 한글 1자 = 3바이트. 프런트는 `TextEncoder`로 길이를 미리 검사한다.
-- Anchor TS 클라이언트는 필드 이름을 camelCase로 바꾼다 (`deposit_lamports` → `depositLamports`). 아래 표는 Rust 이름이다.
+- IDL: `frontend/src/lib/solana/idl/no_free_rider.json`, TS 타입 `idl/no_free_rider.ts` (`scripts/sync-idl.sh`).
+- 금액은 **lamports(u64)**, 프런트에서는 `bigint`. 시각은 **Unix 초(i64)** (`Clock::get()`).
+- 해시 인자는 모두 **sha256 32바이트**. 프런트는 `frontend/src/lib/solana/hash.ts`로 만든다 (아래 "해시").
 - 에러는 Anchor 커스텀 에러 `NfrError` (코드 6000부터 순서대로). 프런트는 에러 **이름**으로 분기한다.
+- **온체인**: 보증금·상태·멤버 지갑·담당자·포인트·승인·마감·환급·정산 기록 (금전 이동과 관련된 것).
+  **오프체인**(추후 서버·DB): 프로젝트 이름·설명, 태스크 제목·설명·완료 기준·마감일, 업무 스타일, AI 초안, 검토·반려 사유, 제출물 원본, 표시 이름.
+  둘은 **Project PDA 주소(또는 leader + project_id)**, **Task PDA 주소(또는 project + index)** 로 연결하고, 내용은 해시로 변경 여부를 검증한다.
 
 ## 상수 (`constants.rs`)
 
 | 이름 | 값 | 설명 |
 |---|---|---|
-| `PROJECT_SEED` | `b"project"` | |
-| `TASK_SEED` | `b"task"` | |
-| `MAX_MEMBERS` | 8 | 팀장 포함 |
-| `MIN_MEMBERS` | 2 | `lock_members` 조건 |
-| `MAX_TASKS` | 64 | 프로젝트당 |
+| `PROJECT_SEED` / `TASK_SEED` | `b"project"` / `b"task"` | |
+| `MIN_MEMBERS` / `MAX_MEMBERS` | 2 / 6 | 팀장 포함 |
+| `MAX_TASKS` | 32 | 프로젝트당 누적 생성 수 |
+| `TOTAL_POINTS` | 100 | 합의서 포인트 합계 |
 | `MIN_DEPOSIT_LAMPORTS` | 10,000,000 (0.01 SOL) | 1인 보증금 하한 |
-| `NAME_MAX_LEN` | 64 바이트 | 프로젝트 이름 |
-| `TITLE_MAX_LEN` | 96 바이트 | 태스크 제목 |
-| `URI_MAX_LEN` | 200 바이트 | 결과물 링크 |
+| `MAX_CLEANUP_PERIOD_SECS` | 2,592,000 (30일) | 정리 기간 상한 (하한 1초 — 데모용 짧은 기간 가능) |
 
 ## PDA
 
 | 계정 | seeds |
 |---|---|
 | `Project` | `["project", leader, project_id.to_le_bytes() (u64)]` |
-| `Task` | `["task", project, index.to_le_bytes() (u32)]` — `index`는 생성 순서 0, 1, 2 … (`project.task_count`) |
+| `Task` | `["task", project, index.to_le_bytes() (u32)]` — `index` = 생성 시점의 `project.task_count` (삭제해도 재사용 안 함) |
 
-보증금은 `Project` 계정의 lamports로 보관한다 (rent-exempt 최소액 + 미환급 보증금).
+IDL에는 PDA seed가 들어 있지 않으므로 클라이언트가 직접 계산해 계정으로 넘긴다 (`frontend/src/lib/solana/pda.ts`).
+보증금 금고는 별도 계정 없이 **Project PDA 자체**다 (rent-exempt 최소액 + 미지급 보증금).
+
+## 상태 흐름
+
+`Recruiting → Agreement → Signing → Active → Cleanup → Settled` (Signing → Agreement: 변경 요청)
+태스크: `Todo → InReview → Done` (반려 시 `InReview → Todo`)
 
 ## Instructions
 
-| instruction | 인자 | 계정 (mut = ✎, signer = ✍) | 상태 조건 | 권한 | 담당 |
-|---|---|---|---|---|---|
-| `create_project` | `project_id: u64, name: String, deposit_lamports: u64, deadline: i64` | leader ✍✎, project ✎(init), system_program | – | 누구나 (= 팀장) | A |
-| `join_project` | – | member ✍✎, project ✎, system_program | Recruiting | 비멤버 | A |
-| `lock_members` | – | leader ✍, project ✎ | Recruiting → Planning | 팀장 | A |
-| `create_task` | `assignee: Pubkey, title: String` | leader ✍✎, project ✎, task ✎(init), system_program | Planning | 팀장 | B |
-| `start_project` | – | leader ✍, project ✎ | Planning → Active | 팀장 | A |
-| `submit_task` | `submission_uri: String` | assignee ✍, project, task ✎ | Active, 마감 전, task `Todo` | 담당자 | B |
-| `review_task` | `approve: bool` | reviewer ✍, project ✎, task ✎, assignee ✎ | Active, 마감 전, task `InReview` | 검토자 (아래) | B |
-| `settle_project` | – | caller ✍, project ✎ | Active, 마감 후 → Settled | 누구나 | A |
-| `claim_settlement` | – | member ✍✎, project ✎ | Settled | 멤버 (1회) | A |
+| instruction | 인자 | 계정 (✍ signer, ✎ mut) | 상태·시간 조건 | 권한 |
+|---|---|---|---|---|
+| `create_project` | `project_id: u64, meta_hash: [u8;32], deposit_lamports: u64, team_size: u8, deposit_deadline: i64, deadline: i64, cleanup_period: i64` | leader ✍✎, project ✎(init), system_program | `now < deposit_deadline ≤ deadline` | 누구나 (= 팀장) |
+| `join_project` | – | member ✍✎, project ✎, system_program | Recruiting, `now ≤ deposit_deadline`, 빈자리 | 비멤버 |
+| `lock_members` | – | leader ✍, project ✎ | Recruiting, 정원 충족 → Agreement | 팀장 |
+| `create_task` | `assignee: Pubkey, points: u16, content_hash: [u8;32]` | author ✍✎, project ✎, task ✎(init), system_program | Agreement | 멤버 (담당자도 멤버) |
+| `update_task` | `assignee, points, content_hash` | author ✍, project ✎, task ✎ | Agreement | 멤버 |
+| `remove_task` | – | author ✍, project ✎, task ✎(close), payer ✎ (= task.payer) | Agreement | 멤버 |
+| `propose_agreement` | `agreement_hash: [u8;32]` | member ✍, project ✎ | Agreement, 포인트 합 100, 전원 태스크 ≥1, `now < deadline` → Signing | 멤버 |
+| `sign_agreement` | `agreement_hash: [u8;32]` | member ✍, project ✎ | Signing, 해시 일치, `now < deadline`. **전원 서명 시 Active** | 멤버 (1회) |
+| `request_changes` | – | member ✍, project ✎ | Signing → Agreement, 서명 초기화 | 멤버 |
+| `submit_task` | `submission_hash: [u8;32]` | assignee ✍, project, task ✎ | 작업 창(아래), task Todo → InReview | 현재 담당자 |
+| `review_task` | `approve: bool` | reviewer ✍, project ✎, task ✎, assignee ✎ (= task.assignee) | 작업 창, task InReview | 담당자 외 멤버, 제출당 1표 |
+| `end_work_period` | – | caller ✍, project ✎ | Active, `now ≥ deadline` → Cleanup | 누구나 |
+| `take_over_task` | – | member ✍, project, task ✎ | Cleanup, `now < cleanup_ends_at`, task Todo, 남의 태스크 | 멤버 |
+| `settle_project` | – | caller ✍, project ✎ | Cleanup, `now ≥ cleanup_ends_at` → Settled | 누구나 |
+| `claim_settlement` | – | member ✍✎, project ✎ | Settled, 미수령, 수령 대상 | 멤버 (본인 지갑) |
+
+**작업 창** (제출·검토 가능): Active이면 `now < deadline`, Cleanup이면 `now < cleanup_ends_at`.
 
 **동작 상세**
 
-- `create_project`: 팀장이 `members[0]`이 되고 `deposit_lamports`를 즉시 입금한다. `deadline`은 현재 시각보다 미래여야 한다. `project_id`는 팀장이 고르는 값 (프런트는 `Date.now()` 사용).
-- `join_project`: `deposit_lamports`만큼 입금하고 `members`에 추가된다. 이미 멤버거나 `MAX_MEMBERS` 초과면 실패.
-- `lock_members`: 멤버가 `MIN_MEMBERS` 이상이어야 한다. 이후 참여 불가.
-- `create_task`: `assignee`는 멤버여야 한다. 해당 멤버의 `task_count`를 1 올린다. task PDA의 index는 호출 시점의 `project.task_count`.
-- `start_project`: **모든 멤버의 `task_count`가 같고 1 이상**이어야 한다 (균등 배분).
-- `submit_task`: `Todo → InReview`. `submission_uri`는 결과물 링크 (GitHub PR, 문서 등).
+- `create_project`: 팀장이 `members[0]`이 되고 보증금을 즉시 예치한다. `team_size` 2~6, `cleanup_period` 1초~30일.
+- `lock_members`: `pool = Σ deposited`(= 1인 보증금 × 인원)로 고정한다. 금고 잔액 ≥ rent 최소액 + pool인지 확인한다. 정원 미달 시 입금 마감 후 환불은 **미구현**(아래 "미구현").
+- `create_task` / `update_task` / `remove_task`: 멤버별 `points`·`task_count`와 프로젝트 `total_points`·`live_tasks`를 갱신한다. `points` 1~100. 태스크 계정 rent는 만든 사람(`payer`)이 내고 삭제 시 돌려받는다.
+- `propose_agreement`: `agreement_hash`를 기록하고 `agreement_version += 1`, 모든 서명을 지운다. **Signing부터 태스크(담당자·포인트·내용 해시)는 바뀌지 않는다.**
+- `sign_agreement`: 제출한 해시가 제안된 해시와 같아야 한다 → 모두가 같은 합의서에 서명했음을 보장. 마지막 서명에서 Active로 넘어간다 (`ProjectStarted`).
 - `review_task`
-  - 검토자: 담당자가 팀장이 아니면 **팀장**, 담당자가 팀장이면 **팀장이 아닌 멤버 누구나**. 본인 태스크는 본인이 검토할 수 없다.
-  - `approve = true`: `InReview → Approved`. 환급액을 `project`에서 `assignee`로 지급한다.
-    - 환급액 = `deposited / task_count`. 단, 이번이 그 멤버의 마지막 승인이면 `deposited - refunded` (나머지 전부).
-    - 그 멤버의 모든 태스크가 승인되면 `project.completed_members += 1`.
-  - `approve = false`: `InReview → Todo`, `reject_count += 1`. 재제출 가능.
-- `settle_project`: `deadline`이 지난 뒤 호출. `settlement_pool` = 모든 멤버의 `deposited - refunded` 합계. 상태를 `Settled`로 바꾼다. 마감 후에는 제출·검토가 불가하다.
-- `claim_settlement`
-  - `completed_members > 0`: 모든 태스크를 끝낸 멤버만 `settlement_pool / completed_members`를 받는다. 마지막으로 수령하는 완료자가 나머지(반올림 잔액)를 받는다.
-  - `completed_members == 0`: 아무도 완료하지 못한 경우. 각 멤버가 본인의 `deposited - refunded`를 회수한다.
-  - 멤버당 1회 (`settled = true`).
+  - 승인 기준: 담당자를 뺀 인원의 **⌈2/3⌉ 이상, 최소 1명** (2명 팀 1 / 3·4명 2 / 5명 3 / 6명 4).
+  - 승인: 투표 비트마스크(`approvals`)에 기록, 같은 멤버의 중복 투표는 `AlreadyVoted`. 기준을 채우면 Done이 되고 **`pool × points / 100`(내림)** 을 `assignee`에게 지급한다. 지급 대상 계정은 `task.assignee`와 같아야 한다.
+  - 원래 담당자가 직접 끝낸 태스크만 담당자의 `done_points`에 더한다. 인수한 태스크의 금액은 인수자가 받지만(인수 보상) 완료 판정에는 들어가지 않는다.
+  - 반려: Todo로 되돌리고 `approvals = 0`, `reject_count += 1`. 사유는 오프체인.
+- `take_over_task`: `original_assignee`(처음 한 번만)를 기록하고 담당자를 호출자로 바꾼다. 제출·승인 기록을 지운다.
+- `settle_project`: `settlement_pool = pool − paid_out` (미완료 태스크 몫 + 내림 나머지). **완료자**(`points > 0 && done_points == points`)가 있으면 그들만, 없으면 전원(`settle_all`)이 수령 대상이다.
+- `claim_settlement`: `settlement_pool / recipients`를 받고, **마지막 수령자가 나눗셈 나머지까지** 받는다 → 정산금 합계 = settlement_pool. 대상이 아니면 `NothingToClaim`.
+
+**금고 불변식** (`vault.rs::pay_out` — 금고에서 lamports가 나가는 유일한 경로)
+- `paid_out ≤ pool` (`PayoutExceedsPool`)
+- 지급 후 금고 잔액 ≥ rent-exempt 최소액 (`VaultBelowRent`)
+- 모든 정산이 끝나면 `paid_out == pool`, 금고에는 rent 최소액만 남는다.
 
 ## 계정 (`state.rs`)
 
@@ -75,93 +90,130 @@
 pub struct Project {
     pub leader: Pubkey,
     pub project_id: u64,
-    pub name: String,               // ≤ NAME_MAX_LEN 바이트
+    pub meta_hash: [u8; 32],        // 오프체인 프로젝트 정보 sha256
     pub deposit_lamports: u64,      // 1인 보증금
-    pub deadline: i64,              // Unix 초
+    pub team_size: u8,
     pub status: ProjectStatus,
-    pub task_count: u32,            // 생성된 태스크 수 = 다음 task index
-    pub completed_members: u8,      // 모든 태스크가 승인된 멤버 수
-    pub settlement_pool: u64,       // settle_project 시점의 미환급 보증금 합계
-    pub claimed_completers: u8,     // claim_settlement를 마친 완료자 수 (나머지 처리용)
-    pub members: Vec<MemberInfo>,   // ≤ MAX_MEMBERS, [0]은 팀장
     pub created_at: i64,
+    pub deposit_deadline: i64,
+    pub deadline: i64,              // 작업 마감
+    pub cleanup_period: i64,        // 정리 기간 길이 (초)
+    pub cleanup_ends_at: i64,       // Cleanup 진입 시 설정
+    pub pool: u64,                  // lock_members에서 고정
+    pub paid_out: u64,              // 태스크 환급 + 정산금 누계 (≤ pool)
+    pub task_count: u32,            // 다음 task index
+    pub live_tasks: u32,
+    pub total_points: u16,
+    pub agreement_hash: [u8; 32],
+    pub agreement_version: u32,
+    pub settlement_pool: u64,
+    pub recipients: u8,
+    pub settle_all: bool,
+    pub claimed_recipients: u8,
+    pub settlement_paid: u64,
+    pub members: Vec<MemberInfo>,   // ≤ 6, [0]은 팀장. 순서가 approvals 비트 index
     pub bump: u8,
 }
 
 pub struct MemberInfo {
     pub wallet: Pubkey,
     pub deposited: u64,
-    pub refunded: u64,              // 태스크 승인으로 돌려받은 누적액
+    pub points: u16,                // 원래 배정 포인트 (합의 후 고정)
     pub task_count: u16,
-    pub approved_count: u16,
-    pub settled: bool,              // claim_settlement 완료 여부
+    pub done_points: u16,           // 원래 태스크 중 본인이 끝낸 포인트
+    pub refunded: u64,              // 태스크 승인으로 받은 금액 (인수 보상 포함)
+    pub signed: bool,
+    pub claimed: bool,
+    pub settlement: u64,            // 정산금으로 받은 금액
 }
 
-pub enum ProjectStatus { Recruiting, Planning, Active, Settled }
+pub enum ProjectStatus { Recruiting, Agreement, Signing, Active, Cleanup, Settled }
 
 pub struct Task {
     pub project: Pubkey,
     pub index: u32,
     pub assignee: Pubkey,
-    pub title: String,              // ≤ TITLE_MAX_LEN 바이트
-    pub submission_uri: String,     // ≤ URI_MAX_LEN 바이트, 제출 전 ""
+    pub original_assignee: Option<Pubkey>,
+    pub points: u16,
+    pub content_hash: [u8; 32],     // 오프체인 태스크 내용 sha256
     pub status: TaskStatus,
+    pub submission_hash: [u8; 32],  // 오프체인 제출물 sha256 (미제출 0)
+    pub submitted_at: i64,
+    pub approvals: u8,              // 승인한 멤버 index 비트마스크
     pub reject_count: u8,
-    pub submitted_at: i64,          // 0 = 미제출
-    pub reviewed_at: i64,           // 0 = 미검토
-    pub refunded: u64,              // 승인 시 지급된 환급액
+    pub refunded: u64,              // 승인 시 지급액
+    pub done_at: i64,
+    pub payer: Pubkey,              // rent 낸 사람 (remove_task 반환 대상)
     pub bump: u8,
 }
 
-pub enum TaskStatus { Todo, InReview, Approved }
+pub enum TaskStatus { Todo, InReview, Done }
 ```
 
-조회 방법 (프런트, 백엔드 없음):
+조회 (프런트, 서버 없이):
 - 프로젝트 1개: `program.account.project.fetch(address)`
-- 내 프로젝트 목록: `program.account.project.all()` 후 `members`에 내 지갑이 있는 것만 필터 (Vec 안이라 memcmp 불가)
+- 내 프로젝트: `program.account.project.all()` 후 `members`에 내 지갑이 있는 것만 (Vec 안이라 memcmp 불가)
 - 프로젝트의 태스크: `program.account.task.all([{ memcmp: { offset: 8, bytes: project.toBase58() } }])`
+
+## 해시 (`frontend/src/lib/solana/hash.ts`)
+
+모두 sha256, 필드 순서를 고정한 JSON(`v: 1`)으로 계산한다. 같은 입력이면 누구나 같은 해시를 얻는다.
+
+| 인자 | 내용 |
+|---|---|
+| `meta_hash` | `{v, name, description}` |
+| `content_hash` | `{v, title, description, criteria[], due}` |
+| `submission_hash` | `{v, url, note, fileName}` |
+| `agreement_hash` | `{v, project, depositLamports(문자열), teamSize, deadline, cleanupPeriod, tasks: [{index, assignee, points, contentHash}] (index 순)}` |
+
+검증: 오프체인 DB의 내용을 같은 방식으로 해시해 온체인 값과 비교한다. 합의서는 서명 시점에 해시가 일치해야 하고, 서명 이후에는 온체인 태스크가 바뀌지 않는다.
 
 ## 이벤트 (`events.rs`)
 
 | 이벤트 | 필드 |
 |---|---|
-| `ProjectCreated` | `project, leader, name, deposit_lamports, deadline` |
-| `MemberJoined` | `project, member` |
-| `MembersLocked` | `project, member_count` |
-| `TaskCreated` | `project, task, index, assignee` |
-| `ProjectStarted` | `project, task_count` |
-| `TaskSubmitted` | `project, task, assignee, submission_uri` |
-| `TaskReviewed` | `project, task, reviewer, approved, refunded` |
-| `ProjectSettled` | `project, settlement_pool, completed_members` |
+| `ProjectCreated` | `project, leader, project_id, deposit_lamports, team_size` |
+| `MemberJoined` | `project, member, deposited` |
+| `MembersLocked` | `project, pool` |
+| `TaskSaved` | `project, task, index, assignee, points, content_hash` (생성·수정) |
+| `TaskRemoved` | `project, task, index` |
+| `AgreementProposed` | `project, agreement_hash, version` |
+| `AgreementSigned` | `project, member, agreement_hash` |
+| `ChangesRequested` | `project, member` |
+| `ProjectStarted` | `project, agreement_hash` |
+| `TaskSubmitted` | `project, task, assignee, submission_hash` |
+| `TaskReviewed` | `project, task, reviewer, approved, approvals, refunded` (완료 시 지급액, 아니면 0) |
+| `CleanupStarted` | `project, cleanup_ends_at` |
+| `TaskTakenOver` | `project, task, from, to` |
+| `ProjectSettled` | `project, settlement_pool, recipients, settle_all` |
 | `SettlementClaimed` | `project, member, amount` |
 
-## 에러 (`errors.rs`, `NfrError`)
+## 에러 (`errors.rs`, `NfrError`, 6000부터)
 
-| 이름 | 의미 |
-|---|---|
-| `NameTooLong` / `TitleTooLong` / `UriTooLong` | 문자열 바이트 상한 초과 |
-| `EmptyString` | 이름·제목·링크가 비어 있음 |
-| `DepositTooSmall` | `deposit_lamports < MIN_DEPOSIT_LAMPORTS` |
-| `DeadlineInPast` | 생성 시 `deadline`이 현재 이전 |
-| `InvalidStatus` | 프로젝트 상태가 instruction 조건과 다름 |
-| `InvalidTaskStatus` | 태스크 상태가 instruction 조건과 다름 |
-| `NotLeader` | 팀장 전용 |
-| `NotMember` | 멤버가 아님 |
-| `AlreadyMember` | 이미 참여함 |
-| `ProjectFull` | `MAX_MEMBERS` 초과 |
-| `NotEnoughMembers` | `MIN_MEMBERS` 미만으로 `lock_members` |
-| `TooManyTasks` | `MAX_TASKS` 초과 |
-| `UnequalTaskCounts` | 멤버별 태스크 수가 다르거나 0인 멤버가 있음 |
-| `NotAssignee` | 담당자가 아님 / assignee 계정 불일치 |
-| `InvalidReviewer` | 검토 권한 없음 (본인 태스크 포함) |
-| `DeadlinePassed` | 마감 후 제출·검토 시도 |
-| `DeadlineNotReached` | 마감 전 `settle_project` |
-| `AlreadyClaimed` | 정산금 이미 수령 |
-| `NothingToClaim` | 받을 정산금 없음 (미완료자) |
-| `MathOverflow` | 산술 오버플로 |
+`InvalidTeamSize`, `DepositTooSmall`, `InvalidDeadline`, `InvalidCleanupPeriod`, `InvalidStatus`, `InvalidTaskStatus`, `NotLeader`, `NotMember`, `AlreadyMember`, `ProjectFull`, `DepositWindowClosed`, `TeamNotFull`, `TooManyTasks`, `PointsOutOfRange`, `PointsTotalNot100`, `MemberWithoutTask`, `AgreementHashMismatch`, `AlreadySigned`, `NotAssignee`, `SelfReview`, `AlreadyVoted`, `OutsideWorkWindow`, `DeadlineNotReached`, `CleanupNotEnded`, `NotTakeable`, `AlreadyClaimed`, `NothingToClaim`, `PayoutExceedsPool`, `VaultBelowRent`, `AccountMismatch`, `MathOverflow`
+
+(순서대로 6000~6030. 사용자 문구는 `frontend/src/lib/solana/errors.ts`.)
+
+## 프런트 목업과의 차이
+
+| 항목 | 프런트 목업 (`lib/app`) | 프로그램 v0.2 |
+|---|---|---|
+| 보증금 | USDC | **SOL** |
+| 태스크 금액 반올림 | 최대 잔여 방식 (합계 = 풀) | 내림, 나머지는 정산 풀 → 완료자에게 (합계는 같음) |
+| 환급 시점 | 정산 화면에서 한 번에 표시 | 승인 즉시 지급, 미완료분만 정산 때 분배 |
+| ready / progress | 별도 상태 | `Todo` 하나 ("Start task"는 오프체인 표시) |
+| 반려 | 사유 저장 | 횟수만, 사유는 오프체인 |
+| 정리 기간 | 2일 고정 | 생성 시 `cleanup_period`로 지정 |
+| 정원 미달 취소·환불 | 문구만 있음 | 미구현 |
+
+## 미구현
+
+- 입금 마감까지 정원이 차지 않은 프로젝트의 취소·환불 (지금은 금고에 남는다)
+- 정산 후 프로젝트·태스크 계정 닫기 (rent 회수)
 
 ## 변경 이력
 
 | 버전 | 날짜 | 내용 |
 |---|---|---|
 | v0.1 | 2026-11-24 | 최초 작성 (뼈대) |
+| v0.2 | 2026-11-29 | 프런트 목업 규칙 기준으로 재설계: 포인트(합 100), 전원 서명, 2/3 승인, 정리 기간·인수, 완료자 정산. SOL 보증금. 해시 연결. |

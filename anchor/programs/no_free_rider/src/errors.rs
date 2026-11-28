@@ -4,18 +4,14 @@ use anchor_lang::prelude::*;
 
 #[error_code]
 pub enum NfrError {
-    #[msg("Project name is too long")]
-    NameTooLong,
-    #[msg("Task title is too long")]
-    TitleTooLong,
-    #[msg("Submission URI is too long")]
-    UriTooLong,
-    #[msg("String must not be empty")]
-    EmptyString,
+    #[msg("Team size must be between 2 and 6")]
+    InvalidTeamSize,
     #[msg("Deposit is below the minimum")]
     DepositTooSmall,
-    #[msg("Deadline must be in the future")]
-    DeadlineInPast,
+    #[msg("Deadlines must be in the future and ordered")]
+    InvalidDeadline,
+    #[msg("Cleanup period is out of range")]
+    InvalidCleanupPeriod,
     #[msg("Project is not in the required status")]
     InvalidStatus,
     #[msg("Task is not in the required status")]
@@ -28,24 +24,46 @@ pub enum NfrError {
     AlreadyMember,
     #[msg("Project is full")]
     ProjectFull,
-    #[msg("Not enough members to lock")]
-    NotEnoughMembers,
+    #[msg("Deposit window has closed")]
+    DepositWindowClosed,
+    #[msg("Every seat must be filled before locking members")]
+    TeamNotFull,
     #[msg("Too many tasks")]
     TooManyTasks,
-    #[msg("Every member must have the same number of tasks (at least one)")]
-    UnequalTaskCounts,
+    #[msg("Points must be between 1 and 100")]
+    PointsOutOfRange,
+    #[msg("Task points must total 100")]
+    PointsTotalNot100,
+    #[msg("Every member needs at least one task")]
+    MemberWithoutTask,
+    #[msg("Agreement hash does not match the proposed agreement")]
+    AgreementHashMismatch,
+    #[msg("Already signed")]
+    AlreadySigned,
     #[msg("Not the task assignee")]
     NotAssignee,
-    #[msg("Not allowed to review this task")]
-    InvalidReviewer,
-    #[msg("Deadline has passed")]
-    DeadlinePassed,
-    #[msg("Deadline has not been reached")]
+    #[msg("You cannot review your own task")]
+    SelfReview,
+    #[msg("Already reviewed this submission")]
+    AlreadyVoted,
+    #[msg("Outside the submission and review window")]
+    OutsideWorkWindow,
+    #[msg("The deadline has not been reached")]
     DeadlineNotReached,
+    #[msg("The cleanup period has not ended")]
+    CleanupNotEnded,
+    #[msg("This task cannot be taken over")]
+    NotTakeable,
     #[msg("Settlement already claimed")]
     AlreadyClaimed,
     #[msg("Nothing to claim")]
     NothingToClaim,
+    #[msg("Payout would exceed the deposited pool")]
+    PayoutExceedsPool,
+    #[msg("Vault would fall below rent-exempt balance")]
+    VaultBelowRent,
+    #[msg("Account does not match")]
+    AccountMismatch,
     #[msg("Math overflow")]
     MathOverflow,
 }
