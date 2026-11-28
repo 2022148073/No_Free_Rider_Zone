@@ -158,7 +158,6 @@ function Sidebar({ state }: { state: DemoState }) {
 function NavLinks({ count }: { count: number }) {
   const pathname = usePathname();
   const items: { href: string; label: string; icon: IconName; active: boolean; badge?: number }[] = [
-    { href: routes.projects, label: "Home", icon: "home", active: false },
     { href: routes.projects, label: "My Projects", icon: "grid", active: pathname.startsWith("/projects") },
     { href: routes.notifications, label: "Notifications", icon: "bell", active: pathname.startsWith(routes.notifications), badge: count },
   ];
