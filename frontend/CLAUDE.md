@@ -76,8 +76,8 @@ Solana 실연결용 계층(`src/lib/solana/`)은 뼈대만 있고 지금은 쓰�
 - **Explore with a demo wallet**: 지갑 없이 목업 세션으로 들어간다 (심사·시연용). `NEXT_PUBLIC_DEMO_WALLET=false`면 숨긴다.
 - `AppShell`이 실제 지갑 세션을 동기화한다: 지갑 앱에서 계정을 바꾸면 세션 주소도 바뀌고, 지갑 쪽에서 연결을 끊으면 S1로 돌아간다. 사이드바 지갑 메뉴의 Disconnect는 세션과 지갑 연결을 모두 끊는다.
 - **표시 이름**: 실제 지갑으로 처음 연결하면 `DisplayNameDialog`(AppShell)가 이름을 받는다. 이름을 정하기 전에는 닫을 수 없다(Disconnect만 가능). 지갑이 Wallet Standard 계정 `label`을 주면 기본값으로 채운다 (`useWalletConnection().accountLabel`; Phantom이 채워 주는지는 미확인). 이름은 지갑 주소별로 `DemoState.profiles`에 저장되고, 같은 지갑은 다시 묻지 않는다. 사이드바·상단 바는 이름 + 짧은 주소를 보여 준다. 데모 지갑은 Minji 고정.
-- **데이터상 "나"는 어떤 지갑으로 연결해도 시드의 `ME` 멤버다.** 이름만 세션 이름(`sessionName()`)으로 바뀐다. 이름은 아직 이 브라우저에만 있어 팀원에게 공유되지 않는다 — 프로그램 연동 시 멤버 정보에 이름을 저장하고, `ME` 대신 연결된 주소를 쓰도록 바꾼다.
-- 서명 기반 로그인(Sign-In With Solana)은 하지 않는다. 백엔드가 없고, 온체인 동작은 어차피 지갑 서명이 필요하기 때문이다.
+- **목업 모드**(`NEXT_PUBLIC_USE_MOCK=true`)와 데모 지갑: 데이터상 "나"는 어떤 지갑이든 시드의 `ME`(Minji)다. 이름만 세션 이름으로 바뀌고 이 브라우저에만 저장된다.
+- **서비스 모드**(`NEXT_PUBLIC_USE_MOCK=false` + 실제 지갑): "나"는 연결된 지갑이다(`ME`가 세션 지갑을 따른다). 시드 프로젝트 없이 시작하고, 지갑 서명 로그인 후 서버의 오프체인 데이터를 불러온다. 이름은 서버(DB)에 저장된다. 아래 "서버·DB·AI".
 - **알려진 dev 한계**: `pnpm dev`에서는 지갑 앱 쪽에서 연결을 끊어도 감지되지 않을 수 있다. React StrictMode가 dev에서 effect를 두 번 돌리면서 wallet-adapter의 지갑 이벤트 구독이 해제되는 것으로 보인다. 프로덕션 빌드(`pnpm build && pnpm start`)에서는 정상 동작하는 것을 e2e로 확인했다.
 
 ## 개발·테스트
@@ -118,6 +118,27 @@ E2E_BASE_URL=http://localhost:3000 pnpm test:e2e e2e/wallet-connect.spec.ts   # 
 - **조치**: `(workspace)` 아래 모든 `page.tsx`에 `export const instant = false`를 넣어 검사에서 제외했다. 레이아웃(`(workspace)/layout.tsx`)에만 넣으면 하위 page 검사는 꺼지지 않는다 (직접 확인함).
 - **실연결 후**: 서버에서 데이터를 그릴 수 있게 되면 이 설정을 빼고 검사를 다시 켠다. 참고 `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/02-route-segment-config/instant.md`.
 - e2e에서 텍스트·testid로 찾을 때는 숨겨진 Activity 사본과 겹치지 않게 `filter({ visible: true })` 또는 `getByRole`을 쓴다 (`e2e/demo-flow.spec.ts`의 `text()`·`testId()`).
+
+## 서버·DB·AI (서비스 모드)
+
+별도 서버 없이 Next.js Route Handler(`src/app/api/**`)가 서버다. DB는 Supabase PostgreSQL(`db/schema.sql`), AI는 NVIDIA NIM API(OpenAI 호환 Chat Completions, 기본 모델 `nvidia/nemotron-3.5-lightning-30b-a3b` — `openai/gpt-oss-20b`는 2026-11-18 단종).
+
+| 경로 | 내용 |
+|---|---|
+| `db/schema.sql` | 테이블·트리거·RLS. Supabase SQL Editor에서 실행 (여러 번 실행해도 됨) |
+| `src/server/auth/` | `siws.ts` 서명 문장·nonce(일회용, 5분)·ed25519 검증, `session.ts` HMAC 서명 쿠키(12시간) |
+| `src/server/repo.ts` | 저장·조회 + 멤버/팀장 권한 확인. 해시는 서버가 `lib/solana/hash.ts`로 다시 계산 |
+| `src/server/chain.ts` | `/api/sync` confirm용 온체인 읽기 (트랜잭션 성공 + 계정 해시 일치) |
+| `src/server/ai/` | AI 초안: 계약 타입·검증(포인트 합 100 등)·프롬프트·NVIDIA 호출(`provider.ts`, 모델별 기능은 `MODEL_CAPS`)·응답 해석(`parse.ts`). DB 없이 동작 |
+| `src/lib/backend/` | 클라이언트 API 호출(`client.ts`), 로그인 상태(`auth.ts`), DTO 타입(`types.ts`) |
+| `src/lib/app/service.ts` | 서버 DTO ↔ 화면 타입 변환, AI 요청(팀원은 m1..m6 별칭만) |
+
+- **온체인이 원본인 값**(보증금·상태·포인트·담당자·서명·승인·환급·정산)은 DB에 저장하지 않는다. 프로그램 연동 전까지 서비스 모드에서도 이 값들은 **이 브라우저의 임시 값**이고, DemoBar 버튼으로 흉내 낸다 (가짜 팀원·가짜 진행은 만들지 않는다). 상단 배지가 "on-chain not connected"로 표시된다.
+- **sync_status**: 해시를 온체인에 올리는 레코드(프로젝트 meta, 태스크 content, 합의서, 제출)는 `draft → pending(tx 보냄) → confirmed(서버가 RPC로 해시 확인)` / `failed(재시도)`. confirmed는 DB 트리거로 수정 불가, 확정 태스크의 수정안은 `pending_*`에 둔다. `/api/sync`가 이 전이를 담당하며 프로그램 연동 단계에서 호출한다.
+- **인증**: 클라이언트가 보낸 지갑 주소를 믿지 않는다. 요청자의 지갑은 항상 서명 검증으로 발급한 세션 쿠키에서 얻는다. 지갑을 바꾸면 다시 서명한다.
+- **초대 링크**: `/invite/:code` (팀장이 발급, 72시간, 인원-1회). 수락하면 오프체인 멤버(접근 목록)가 된다. 온체인 참여(입금)는 별도.
+- **AI 실패 시** 오류만 보여 준다. 로컬 템플릿 결과로 대신하지 않는다 (로컬 규칙은 데모·목업 모드에서만).
+- 테스트: `pnpm vitest run src/server` (pglite 메모리 Postgres에 `db/schema.sql`을 적용해 저장·조회·권한·불변을 검증, AI 응답 검증).
 
 ## 실연결로 넘어갈 때
 

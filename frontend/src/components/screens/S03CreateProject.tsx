@@ -8,7 +8,10 @@ import { useLayoutEffect, useState } from "react";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { btn, cn, input, label } from "@/components/ui/styles";
-import { actions, DEFAULT_DEPOSIT_UNITS, parseUsdc, routes, usdc, type Project } from "@/lib/app";
+import { actions, DEFAULT_DEPOSIT_UNITS, isServiceSession, parseUsdc, routes, usdc, type Project } from "@/lib/app";
+
+/** 만든 프로젝트 + 공유할 초대 링크 (서비스 모드는 서버가 발급한 실제 링크) */
+type Created = { project: Project; link: string };
 
 const NAME_MAX = 100;
 const SIZE_MIN = 2;
@@ -16,16 +19,20 @@ const SIZE_MAX = 6;
 
 export function S03CreateProject() {
   const router = useRouter();
-  const [created, setCreated] = useState<Project | null>(null);
+  const [created, setCreated] = useState<Created | null>(null);
   const close = () => router.push(routes.projects);
 
   // 다른 화면으로 가면(Activity로 숨겨짐) 결과 화면을 지워, 다음에 열 때 새 폼이 보이게 한다
   useLayoutEffect(() => () => setCreated(null), []);
 
-  return created ? <CreatedDialog project={created} onClose={close} onOpen={() => router.push(routes.waiting(created.id))} /> : <CreateDialog onClose={close} onCreated={setCreated} />;
+  return created ? (
+    <CreatedDialog project={created.project} link={created.link} onClose={close} onOpen={() => router.push(routes.waiting(created.project.id))} />
+  ) : (
+    <CreateDialog onClose={close} onCreated={setCreated} />
+  );
 }
 
-function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (p: Project) => void }) {
+function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (c: Created) => void }) {
   const [name, setName] = useState("");
   const [deadlineDays, setDeadlineDays] = useState(7);
   const [deposit, setDeposit] = useState(String(DEFAULT_DEPOSIT_UNITS / 1_000_000));
@@ -33,15 +40,29 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [windowHours, setWindowHours] = useState(48);
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const depositUnits = parseUsdc(deposit);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return setError("Enter a project name.");
     if (depositUnits === null || depositUnits < 10_000) return setError("Enter a deposit of at least 0.01 USDC (up to 2 decimals).");
-    const project = actions.createProject({ name, description, depositUnits, teamSize: size, deadlineDays, depositWindowHours: windowHours });
-    onCreated(project);
+    const input = { name, description, depositUnits, teamSize: size, deadlineDays, depositWindowHours: windowHours };
+    if (!isServiceSession()) {
+      const project = actions.createProject(input);
+      onCreated({ project, link: `https://nofreerider.zone/join/${project.inviteCode}` });
+      return;
+    }
+    // 서비스 모드: 서버에 프로젝트(오프체인)와 초대 링크를 만든다
+    setSaving(true);
+    try {
+      const project = await actions.createProjectService(input, window.location.origin);
+      onCreated({ project, link: project.inviteUrl });
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+    }
   };
 
   return (
@@ -150,8 +171,8 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
                   {error}
                 </p>
               )}
-              <button type="submit" className={cn(btn.primary, "h-11 w-full")}>
-                Create and get invite link
+              <button type="submit" disabled={saving} className={cn(btn.primary, "h-11 w-full")}>
+                {saving ? "Creating…" : "Create and get invite link"}
               </button>
             </section>
             <p className="mt-5 flex items-center gap-2.5 text-[11px] text-ink-muted">
@@ -172,8 +193,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   );
 }
 
-function CreatedDialog({ project, onClose, onOpen }: { project: Project; onClose: () => void; onOpen: () => void }) {
-  const link = `https://nofreerider.zone/join/${project.inviteCode}`;
+function CreatedDialog({ project, link, onClose, onOpen }: { project: Project; link: string; onClose: () => void; onOpen: () => void }) {
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
 
   const copy = async () => {
@@ -194,7 +214,11 @@ function CreatedDialog({ project, onClose, onOpen }: { project: Project; onClose
         <strong className="text-ink">{project.name}</strong> was added to My Projects. Share this invite link with your team.
       </p>
       <input readOnly value={link} aria-label="Invite link" className={cn(input, "my-3")} onFocus={(e) => e.target.select()} />
-      <p className="text-xs text-ink-dim">Mock project · no wallet transaction or real invitation was created.</p>
+      <p className="text-xs text-ink-dim">
+        {isServiceSession()
+          ? "Saved as a draft · the on-chain deposit transaction is not connected yet. The link works for 72 hours."
+          : "Mock project · no wallet transaction or real invitation was created."}
+      </p>
       {copied === "failed" && <p className="mt-2 text-xs text-warning-ink">Copy unavailable. Select the link to copy it manually.</p>}
       <div className="mt-5 flex justify-end gap-2.5">
         <button type="button" className={btn.secondary} onClick={copy}>

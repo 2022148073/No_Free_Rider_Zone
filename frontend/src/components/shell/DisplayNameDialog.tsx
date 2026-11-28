@@ -7,19 +7,28 @@ import { useState } from "react";
 
 import { Dialog } from "@/components/ui/Dialog";
 import { btn, cn, input, label } from "@/components/ui/styles";
-import { actions, DISPLAY_NAME_MAX, notify, shortWallet } from "@/lib/app";
+import { actions, DISPLAY_NAME_MAX, isServiceSession, notify, shortWallet } from "@/lib/app";
 
 export function DisplayNameDialog({ address, suggested, onDisconnect }: { address: string; suggested: string | null; onDisconnect: () => void }) {
   const [name, setName] = useState(suggested?.slice(0, DISPLAY_NAME_MAX) ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const service = isServiceSession();
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) return setError("Enter a name your teammates will recognize.");
     if (trimmed.length > DISPLAY_NAME_MAX) return setError(`Use ${DISPLAY_NAME_MAX} characters or fewer.`);
-    actions.setDisplayName(address, trimmed);
-    notify(`Welcome, ${trimmed}!`);
+    setSaving(true);
+    try {
+      // 서비스 모드는 서버(DB)에 저장한 뒤 반영한다
+      await actions.saveDisplayName(address, trimmed);
+      notify(`Welcome, ${trimmed}!`);
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+    }
   };
 
   return (
@@ -48,7 +57,7 @@ export function DisplayNameDialog({ address, suggested, onDisconnect }: { addres
           className={input}
         />
         <p className="mt-1.5 text-[11px] text-ink-dim">
-          {suggested ? "Suggested from your wallet account name. " : ""}Up to {DISPLAY_NAME_MAX} characters. Saved in this browser for now (mock data).
+          {suggested ? "Suggested from your wallet account name. " : ""}Up to {DISPLAY_NAME_MAX} characters. {service ? "Saved to your account so teammates see it." : "Saved in this browser for now (mock data)."}
         </p>
         {error && (
           <p role="alert" className="mt-2 text-xs text-danger-ink">
@@ -59,8 +68,8 @@ export function DisplayNameDialog({ address, suggested, onDisconnect }: { addres
           <button type="button" className={btn.secondary} onClick={onDisconnect}>
             Disconnect
           </button>
-          <button type="submit" className={cn(btn.primary, "min-w-28")}>
-            Continue
+          <button type="submit" disabled={saving} className={cn(btn.primary, "min-w-28")}>
+            {saving ? "Saving…" : "Continue"}
           </button>
         </div>
       </form>

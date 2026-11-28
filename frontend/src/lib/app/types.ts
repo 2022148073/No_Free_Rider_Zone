@@ -34,6 +34,8 @@ export type ProjectStatus = "recruiting" | "agreement" | "signing" | "active" | 
 export type TaskStatus = "ready" | "progress" | "review" | "done";
 
 export interface Submission {
+  /** 서버에 저장된 제출 id (서비스 모드) */
+  id?: string;
   /** 체크한 완료 기준 index */
   checked: number[];
   url: string;
@@ -89,6 +91,12 @@ export interface AiDraft {
   approach: DraftApproach;
   tasks: Task[];
   regenerationsLeft: number;
+  /** 서버에 저장된 초안 id (서비스 모드) */
+  serverId?: string | null;
+  /** 초안을 만든 AI 모델. 없으면 로컬 규칙(데모)으로 만든 초안 */
+  model?: string | null;
+  /** 사람이 고친 적이 있는지 */
+  edited?: boolean;
 }
 
 export interface Project {
@@ -131,6 +139,8 @@ export const DISPLAY_NAME_MAX = 20;
 
 export interface DemoState {
   version: number;
+  /** demo = 시드 목업 데이터 · service = 실제 지갑 + 서버 오프체인 데이터 (온체인 값은 연동 전까지 이 브라우저의 임시 값) */
+  mode?: "demo" | "service";
   /** 현재 세션 지갑 주소 (실제 지갑 또는 데모 지갑 = ME.wallet). 없으면 미로그인 */
   wallet: string | null;
   /** 지갑 주소 → 표시 이름. 예전 저장본에는 없을 수 있다 */

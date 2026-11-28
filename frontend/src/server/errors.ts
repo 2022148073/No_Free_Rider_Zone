@@ -1,0 +1,16 @@
+// API 오류 타입 (server-only 없이 저장소·테스트에서도 쓴다). 소유자: C
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const badRequest = (message: string) => new HttpError(400, "INVALID_INPUT", message);
+export const forbidden = (message = "You do not have access to this resource.") => new HttpError(403, "FORBIDDEN", message);
+export const notFound = (message = "Not found.") => new HttpError(404, "NOT_FOUND", message);
+export const conflict = (message: string) => new HttpError(409, "CONFLICT", message);

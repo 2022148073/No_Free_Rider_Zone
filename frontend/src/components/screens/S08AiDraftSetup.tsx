@@ -1,13 +1,14 @@
 "use client";
 
-// S8 / Draft with AI — setup. S7 위 모달. 목업이라 AI 서비스 대신 로컬 규칙(rules.ts generateDraft)으로 초안을 만든다 → S9. 소유자: D
+// S8 / Draft with AI — setup. S7 위 모달 → S9. 소유자: D
+// 서비스 모드는 서버의 AI API(/api/ai/draft), 데모·목업은 로컬 규칙(rules.ts generateDraft)으로 초안을 만든다.
 
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { btn, cn, input } from "@/components/ui/styles";
-import { actions, DRAFT_MAX, DRAFT_MIN, routes, useDemo, type AiDraft, type DraftApproach } from "@/lib/app";
+import { actions, DRAFT_MAX, DRAFT_MIN, isServiceSession, minDraftCount, routes, useDemo, type AiDraft, type DraftApproach } from "@/lib/app";
 
 const SAMPLE_BRIEF = `Compare a business strategy using credible sources.
 Submit a written report, a slide deck, and a 5-minute
@@ -24,16 +25,29 @@ export function S08AiDraftSetup() {
 function SetupForm({ projectId, previous, memberCount }: { projectId: string; previous: AiDraft | null; memberCount: number }) {
   const router = useRouter();
   const [brief, setBrief] = useState(previous?.brief ?? SAMPLE_BRIEF);
-  const [count, setCount] = useState(previous?.count ?? Math.min(DRAFT_MAX, Math.max(DRAFT_MIN, memberCount)));
+  // 모든 팀원에게 태스크가 하나 이상 가야 하므로 최소 개수 = 팀원 수
+  const min = Math.min(DRAFT_MAX, minDraftCount(memberCount, DRAFT_MIN));
+  const [count, setCount] = useState(Math.max(min, previous?.count ?? Math.min(DRAFT_MAX, Math.max(DRAFT_MIN, memberCount))));
   const [approach, setApproach] = useState<DraftApproach>(previous?.approach ?? "even");
   const [error, setError] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const service = isServiceSession();
   const close = () => router.push(routes.agreement(projectId));
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!brief.trim()) return setError("Please enter your assignment brief.");
-    actions.generateDraft(projectId, { brief: brief.trim(), count, approach });
-    router.push(routes.draftResult(projectId));
+    setGenerating(true);
+    setError(null);
+    try {
+      await actions.requestDraft(projectId, { brief: brief.trim(), count, approach });
+      router.push(routes.draftResult(projectId));
+    } catch (err) {
+      // AI 실패 시 로컬 템플릿으로 대신하지 않는다
+      setError(`AI draft failed: ${(err as Error).message}`);
+    } finally {
+      setGenerating(false);
+    }
   };
 
   return (
@@ -51,10 +65,10 @@ function SetupForm({ projectId, previous, memberCount }: { projectId: string; pr
 
         <div className="mt-6">
           <div id="task-count-label" className="mb-2 text-[13px] font-semibold">
-            Number of tasks ({DRAFT_MIN}–{DRAFT_MAX})
+            Number of tasks ({min}–{DRAFT_MAX})
           </div>
           <div role="group" aria-labelledby="task-count-label" className="flex items-center gap-3.5">
-            <button type="button" aria-label="Decrease number of tasks" disabled={count <= DRAFT_MIN} onClick={() => setCount(count - 1)} className="grid h-[38px] w-[42px] place-items-center rounded-lg border border-line bg-subcard text-lg disabled:opacity-35">
+            <button type="button" aria-label="Decrease number of tasks" disabled={count <= min} onClick={() => setCount(count - 1)} className="grid h-[38px] w-[42px] place-items-center rounded-lg border border-line bg-subcard text-lg disabled:opacity-35">
               −
             </button>
             <output aria-live="polite" className="min-w-[30px] text-center text-[17px] font-semibold tabular-nums">
@@ -86,7 +100,11 @@ function SetupForm({ projectId, previous, memberCount }: { projectId: string; pr
         </fieldset>
 
         <p className="mb-1 mt-5 text-xs leading-relaxed text-ink-muted">Your brief and teammates’ working styles are sent to an AI service when connected.</p>
-        <p className="text-[11px] leading-relaxed text-ink-dim">Mock mode · no data is sent. The draft is built from local rules and saved working styles.</p>
+        <p className="text-[11px] leading-relaxed text-ink-dim">
+          {service
+            ? "Sent to the AI service without names or wallet addresses. The result is only a draft until your team signs."
+            : "Mock mode · no data is sent. The draft is built from local rules and saved working styles."}
+        </p>
         {error && (
           <p role="alert" className="mt-3 text-xs text-warning-ink">
             {error}
@@ -96,8 +114,8 @@ function SetupForm({ projectId, previous, memberCount }: { projectId: string; pr
           <button type="button" className={cn(btn.secondary, "min-w-[120px]")} onClick={close}>
             Cancel
           </button>
-          <button type="submit" className={cn(btn.primary, "h-[42px] min-w-[220px] max-[480px]:min-w-0 max-[480px]:flex-1")}>
-            Generate draft
+          <button type="submit" disabled={generating} className={cn(btn.primary, "h-[42px] min-w-[220px] max-[480px]:min-w-0 max-[480px]:flex-1")}>
+            {generating ? "Generating… (up to a minute)" : "Generate draft"}
           </button>
         </div>
       </form>
