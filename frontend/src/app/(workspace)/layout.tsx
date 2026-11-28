@@ -3,6 +3,9 @@ import { Suspense } from "react";
 
 import { AppShell } from "@/components/shell/AppShell";
 
+// 목업 단계라 각 page.tsx에서 `export const instant = false`로 instant navigation 검사를 끈다 (frontend/CLAUDE.md).
+// 레이아웃에만 두면 하위 page 검사는 꺼지지 않는다.
+
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   return (
     <AppShell>

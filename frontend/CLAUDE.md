@@ -72,6 +72,7 @@ Solana 실연결용 계층(`src/lib/solana/`)은 뼈대만 있고 지금은 쓰�
 - 팀원 행동(입금·서명·검토)은 `simulate*` 액션으로 흉내 내고, 화면에는 `DemoBar`("Demo" 표시) 안에만 버튼을 둔다.
 - 모달은 `components/ui/Dialog`(네이티브 `<dialog>`)만 쓴다. **Next 16은 떠난 페이지를 `<Activity>`로 숨긴 채 DOM에 남긴다** — 모달을 직접 만들면 숨겨질 때 닫지 않아 문서 전체가 클릭 불가(inert)가 된다. `Dialog`가 `useLayoutEffect` cleanup으로 처리한다. 숨겨질 때 지워야 하는 로컬 상태도 같은 방식으로 리셋한다 (S3 참고, `node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md`).
 - 동적 라우트에서 `useParams`/`usePathname`을 쓰는 컴포넌트는 Suspense 안에 둔다 (`(workspace)/layout.tsx`가 감싼다).
+- `(workspace)` 아래 **모든 `page.tsx`에는 `export const instant = false`** 를 둔다. 새 화면 경로를 추가할 때도 같이 넣는다 (아래 "dev 오버레이 Insights 경고").
 - 스타일은 Tailwind 유틸리티. 색은 `globals.css`의 `@theme` 토큰(`bg-card`, `bg-subcard`, `border-line`, `text-ink`, `text-ink-muted`, `bg-brand-soft`, `text-brand-ink`, `bg-success-soft` …)만 쓰고 hex를 직접 쓰지 않는다. 버튼·입력은 `components/ui/styles.ts`의 `btn.*`, `input`, `label`.
 - 패키지 추가는 C만 머지한다 (`pnpm-lock.yaml` 충돌 방지). 다른 사람은 PR에 필요한 패키지를 적어 요청한다.
 
@@ -86,7 +87,30 @@ pnpm test:e2e                  # Playwright: S1→S16 전체 클릭 흐름 (buil
 ```
 
 - 데모 데이터는 브라우저 `localStorage`(`nfrz-demo-state`)에 저장된다. 처음 상태로 돌리려면 사이드바 하단 지갑 메뉴 → **Reset demo data**.
-- 시드: 연결 지갑 = Minji. Junho가 만든 "Business 101 - Team 3"(3/4명 입금)에 초대받은 상태로 시작한다. 진행 시작 시 Junho의 태스크는 내 검토 대기, Taewoo는 아무것도 하지 않는 무임승차자로 시뮬레이션된다.
+- 시드 구조를 바꾸면 `seed.ts`의 `DEMO_VERSION`을 올린다. 브라우저에 저장된 예전 상태가 자동으로 버려진다.
+
+### 시드 프로젝트 (연결 지갑 = Minji)
+
+단계가 서로 다른 프로젝트가 미리 들어 있어, 처음부터 흐름을 밟지 않아도 각 화면을 바로 확인할 수 있다. My Projects에서 카드의 **Open project**를 누르면 해당 단계 화면으로 간다. 시드가 맞는 상태인지는 `seed.test.ts`가 검증한다.
+
+| 프로젝트 | 단계 | 바로 확인할 화면·상황 |
+|---|---|---|
+| Business 101 - Team 3 | 초대받음 (미참여) | S4 초대 → 참여 후 S5~S16 전체 흐름. e2e `demo-flow`가 이 프로젝트로 돈다. Junho 태스크는 내 검토 대기, Taewoo는 무임승차자로 시뮬레이션 |
+| Marketing 201 - Team 1 | recruiting (내가 팀장) | S5: 2/4 입금, Dohyun 미입금 + 빈자리 1 → "Simulate remaining deposits" |
+| Data Science 301 - Team 2 | agreement | S7: 포인트 70/100, Hyerin 태스크 없음 → 검증 경고, Seoyeon의 변경 요청 |
+| Design Thinking - Team 5 | signing | S10: 2 of 4 서명, 내 서명 대기 |
+| Economics 210 - Team 4 | active (내가 팀장) | S11 보드, S13 Junho의 Literature review 검토 요청, S12 내 Data analysis가 반려되어 재제출 필요 |
+| History 150 - Team 6 | cleanup | S14: Dohyun의 Essay draft 인수(Take over) 가능 |
+| Statistics 110 - Team 8 | settled | S15·S16: Junho의 인수 보상, Taewoo 미완료분 분배(Unfinished share), 내 정산금 미수령 |
+
+### dev 오버레이 Insights 경고 ("could not validate … instant navigation")
+
+`pnpm dev`에서 프로젝트 화면을 열면 Next.js 개발 오버레이의 **Insights**에 "Next.js could not validate that a segment in your UI has instant navigation. This segment was dropped from rendering."가 뜰 수 있다.
+
+- **앱 오류가 아니다.** dev에서만 보이는 검사 결과이고, 빌드·동작에는 영향이 없다.
+- **원인**: Cache Components는 dev에서 각 page가 instant navigation 가능한지 서버 렌더로 검사한다. 지금 목업 데이터는 브라우저(localStorage)에만 있어서, `AppShell`이 서버에서는 "Loading…"만 그리고 page는 그리지 않는다. 그래서 Next가 page를 "렌더링에서 빠졌다"고 보고한다.
+- **조치**: `(workspace)` 아래 모든 `page.tsx`에 `export const instant = false`를 넣어 검사에서 제외했다. 레이아웃(`(workspace)/layout.tsx`)에만 넣으면 하위 page 검사는 꺼지지 않는다 (직접 확인함).
+- **실연결 후**: 서버에서 데이터를 그릴 수 있게 되면 이 설정을 빼고 검사를 다시 켠다. 참고 `node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/02-route-segment-config/instant.md`.
 - e2e에서 텍스트·testid로 찾을 때는 숨겨진 Activity 사본과 겹치지 않게 `filter({ visible: true })` 또는 `getByRole`을 쓴다 (`e2e/demo-flow.spec.ts`의 `text()`·`testId()`).
 
 ## 실연결로 넘어갈 때
