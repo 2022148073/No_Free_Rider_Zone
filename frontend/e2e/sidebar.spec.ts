@@ -16,7 +16,8 @@ test("workspace nav has My Projects and Notifications, no Home", async ({ page }
   const nav = sidebar(page);
   await expect(nav.getByRole("link", { name: "Home" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "My Projects" })).toHaveAttribute("aria-current", "page");
-  await expect(nav.getByRole("link", { name: /Notifications/ })).toContainText("1");
+  // 배지 = 초대 1 + 내 검토 요청 1 (Economics 210 시드)
+  await expect(nav.getByRole("link", { name: /Notifications/ })).toContainText("2");
 });
 
 test("nav links move between screens and update the active item", async ({ page }) => {
