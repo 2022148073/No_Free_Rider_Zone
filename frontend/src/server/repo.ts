@@ -536,7 +536,8 @@ export async function createSubmission(
 
 // ---------- Submission attachments ----------
 
-export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+/** 4 MB: request bodies on Vercel Functions are capped at 4.5 MB (multipart overhead included) */
+export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 async function submissionOf(projectId: string, taskId: string, submissionId: string): Promise<Row> {
   const rows = await db().query(
@@ -559,7 +560,7 @@ export async function saveSubmissionFile(
   const sub = await submissionOf(projectId, taskId, submissionId);
   if (sub.submitter !== actor) throw forbidden("Only the submitter can attach a file.");
   if (sub.file_name !== f.name) throw badRequest("The file name does not match this submission.");
-  if (f.data.length < 1 || f.data.length > MAX_FILE_BYTES) throw badRequest("Files must be 5 MB or smaller.");
+  if (f.data.length < 1 || f.data.length > MAX_FILE_BYTES) throw badRequest("Files must be 4 MB or smaller.");
   const rows = await db().query(
     `insert into submission_files (submission_id, file_name, content_type, size, sha256, data) values ($1, $2, $3, $4, $5, $6)
      on conflict (submission_id) do nothing returning submission_id`,

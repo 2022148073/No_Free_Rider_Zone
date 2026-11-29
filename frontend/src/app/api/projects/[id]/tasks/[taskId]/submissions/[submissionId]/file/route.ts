@@ -1,4 +1,4 @@
-// POST: upload a submission attachment (multipart "file", up to 5 MB, the submitter only) / GET: download (project members only). Owner: C
+// POST: upload a submission attachment (multipart "file", up to 4 MB, the submitter only) / GET: download (project members only). Owner: C
 import { createHash } from "node:crypto";
 
 import { badRequest, handle, json, requireDb, requireSession, uuid } from "@/server/http";
@@ -15,11 +15,11 @@ export const POST = handle(async (req: Request, ctx: Ctx) => {
   const s = await requireSession();
   requireDb();
   const [projectId, taskId, submissionId] = await ids(ctx);
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_FILE_BYTES + 64 * 1024) throw badRequest("Files must be 5 MB or smaller.");
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_FILE_BYTES + 64 * 1024) throw badRequest("Files must be 4 MB or smaller.");
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) throw badRequest("Attach a file in the \"file\" field.");
-  if (file.size < 1 || file.size > MAX_FILE_BYTES) throw badRequest("Files must be 5 MB or smaller.");
+  if (file.size < 1 || file.size > MAX_FILE_BYTES) throw badRequest("Files must be 4 MB or smaller.");
   const data = new Uint8Array(await file.arrayBuffer());
   const sha256 = createHash("sha256").update(data).digest("hex");
   await saveSubmissionFile(s.wallet, projectId, taskId, submissionId, { name: file.name, type: file.type.slice(0, 100), data, sha256 });

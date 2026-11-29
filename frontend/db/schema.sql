@@ -180,12 +180,12 @@ create table if not exists submissions (
 );
 create index if not exists submissions_task_idx on submissions (task_id, created_at desc);
 
--- Submission attachments (up to 5 MB, one per submission). Bytes stored in the DB; only project members can download
+-- Submission attachments (up to 4 MB, one per submission; Vercel caps request bodies at 4.5 MB). Bytes stored in the DB; only project members can download
 create table if not exists submission_files (
   submission_id  uuid primary key references submissions (id) on delete cascade,
   file_name      text not null check (char_length(file_name) between 1 and 200),
   content_type   text not null default 'application/octet-stream',
-  size           int not null check (size between 1 and 5242880),
+  size           int not null check (size between 1 and 4194304),
   sha256         text not null check (sha256 ~ '^[0-9a-f]{64}$'),
   data           bytea not null,
   created_at     timestamptz not null default now()
