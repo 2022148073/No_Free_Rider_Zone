@@ -27,6 +27,8 @@ import {
   useDemo,
   type Project,
   type Task,
+  perform,
+  isServiceSession,
 } from "@/lib/app";
 
 export function S12TaskSubmission() {
@@ -79,22 +81,25 @@ function SubmissionForm({ project: p, task: t, onDone }: { project: Project; tas
   const [url, setUrl] = useState("");
   const [note, setNote] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [drag, setDrag] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const pick = (f: File | undefined) => {
     if (!f) return;
+    if (isServiceSession() && f.size > 5 * 1024 * 1024) return setError("Files must be 5 MB or smaller.");
     setFileName(f.name);
+    setFile(f);
     setError(null);
   };
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.trim() && !fileName) return setError("Add an evidence link or attach a file before submitting.");
     if (url.trim() && !/^https?:\/\/\S+$/i.test(url.trim())) return setError("Enter a valid HTTP or HTTPS evidence link.");
     if (checked.length !== t.criteria.length) return setError("Confirm all completion criteria before submitting.");
-    actions.submitTask(p.id, t.id, { checked, url: url.trim(), note: note.trim(), fileName });
+    if (!(await perform.submitTask(p.id, t.id, { checked, url: url.trim(), note: note.trim(), fileName }, file))) return;
     notify("Task submitted for team review.");
     onDone();
   };
@@ -161,6 +166,7 @@ function SubmissionForm({ project: p, task: t, onDone }: { project: Project; tas
               className="text-lg text-ink-muted"
               onClick={() => {
                 setFileName(null);
+                setFile(null);
                 if (fileRef.current) fileRef.current.value = "";
               }}
             >
@@ -238,7 +244,7 @@ function ReadOnly({ project: p, task: t, mine }: { project: Project; task: Task;
               {s.url.replace(/^https?:\/\//, "")} ↗
             </a>
           )}
-          {s.fileName && <p className="text-ink-soft">📎 {s.fileName}</p>}
+          {s.fileName && <FileLink projectId={p.id} taskId={t.id} submission={s} />}
           {s.note && <p className="text-ink-muted">“{s.note}”</p>}
         </div>
       )}
@@ -296,5 +302,17 @@ function ReadOnly({ project: p, task: t, mine }: { project: Project; task: Task;
         <p className="text-xs text-ink-muted">This preview does not send transactions or release deposits.</p>
       )}
     </div>
+  );
+}
+
+/** 제출 첨부 파일 (서버에 저장돼 있으면 내려받기 링크) */
+function FileLink({ projectId, taskId, submission: s }: { projectId: string; taskId: string; submission: NonNullable<Task["submission"]> }) {
+  const href = perform.submissionFileUrl(projectId, taskId, s);
+  return href ? (
+    <a href={href} download={s.fileName ?? undefined} className="break-all text-brand-ink hover:underline">
+      📎 {s.fileName} · Download
+    </a>
+  ) : (
+    <p className="text-ink-soft">📎 {s.fileName}</p>
   );
 }

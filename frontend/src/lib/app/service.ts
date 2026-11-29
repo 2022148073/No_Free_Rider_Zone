@@ -192,7 +192,7 @@ export function mergeServerProject(local: Project | undefined, d: ProjectDetailD
     const lastRejected = subs.flatMap((s) => s.reviews).filter((r) => r.decision === "rejected").pop();
     const approvers = c.members.filter((_, i) => (t.approvals >> i) & 1).map((m) => m.wallet);
     const status: TaskStatus =
-      t.status === "Done" ? "done" : t.status === "InReview" ? "review" : t.originalAssignee || t.rejectCount > 0 || old?.status === "progress" ? "progress" : "ready";
+      t.status === "Done" ? "done" : t.status === "InReview" ? "review" : t.originalAssignee || t.rejectCount > 0 || db?.startedAt || old?.status === "progress" ? "progress" : "ready";
     return {
       ...blankTask(id),
       title: db?.pending?.content.title ?? db?.title ?? `Task #${t.index + 1} (details unavailable)`,
@@ -208,7 +208,7 @@ export function mergeServerProject(local: Project | undefined, d: ProjectDetailD
       submission:
         status === "review" || status === "done"
           ? sub
-            ? { id: sub.id, checked: sub.checked, url: sub.url, note: sub.note, fileName: sub.fileName, at: Date.parse(sub.createdAt) }
+            ? { id: sub.id, checked: sub.checked, url: sub.url, note: sub.note, fileName: sub.fileName, hasFile: sub.hasFile, at: Date.parse(sub.createdAt) }
             : { checked: [], url: "", note: "Submission details unavailable (stored off-chain).", fileName: null, at: t.submittedAt * 1000 }
           : null,
       reviews: approvers.map((w) => ({ reviewer: w, decision: "approved" as const, reason: "", at: t.submittedAt * 1000 })),

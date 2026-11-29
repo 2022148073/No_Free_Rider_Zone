@@ -10,10 +10,21 @@ import { Avatar } from "@/components/ui/Badges";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { btn, card, cn } from "@/components/ui/styles";
-import { formatDateTime, memberName, ME, notify, routes, settlementResults, totalPoints, usdc, type Project, type Task } from "@/lib/app";
+import { allWorkDone, formatDateTime, memberName, ME, notify, routes, settlementResults, totalPoints, usdc, type Project, type Task } from "@/lib/app";
 
 export function S16ContributionReport() {
-  return <ProjectGate allowed={["settled"]}>{(p) => <Report project={p} />}</ProjectGate>;
+  // 정산 후, 또는 마감 전에 모든 태스크가 승인돼 끝난 경우 (온체인 정산은 마감 후)
+  return (
+    <ProjectGate allowed={["settled", "active", "cleanup"]}>
+      {(p) =>
+        p.status === "settled" || allWorkDone(p) ? (
+          <Report project={p} />
+        ) : (
+          <p className="mx-auto mt-12 max-w-md text-center text-sm text-ink-muted">The contribution report opens after settlement, or once every task is approved.</p>
+        )
+      }
+    </ProjectGate>
+  );
 }
 
 function Report({ project: p }: { project: Project }) {

@@ -26,6 +26,7 @@ import {
   useNow,
   type Project,
   type Task,
+  perform,
 } from "@/lib/app";
 
 export function S07AgreementEditor() {
@@ -210,9 +211,8 @@ function Editor({ project: p }: { project: Project }) {
           <button
             type="button"
             className={btn.primary}
-            onClick={() => {
-              actions.sendForSignature(p.id);
-              router.push(routes.signing(p.id));
+            onClick={async () => {
+              if (await perform.sendForSignature(p.id)) router.push(routes.signing(p.id));
             }}
           >
             Send request

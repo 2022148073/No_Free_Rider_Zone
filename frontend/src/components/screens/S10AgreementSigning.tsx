@@ -11,7 +11,7 @@ import { Breadcrumb, ProjectGate } from "@/components/project/ProjectGate";
 import { DemoBar } from "@/components/ui/Badges";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { btn, card, cn, input, label } from "@/components/ui/styles";
-import { actions, dueLabel, memberName, ME, notify, routes, totalPoints, usdc, useNow, type Project } from "@/lib/app";
+import { actions, dueLabel, memberName, ME, notify, routes, totalPoints, usdc, useNow, type Project, perform, isServiceSession} from "@/lib/app";
 
 export function S10AgreementSigning() {
   return <ProjectGate allowed={["signing", "active", "cleanup", "settled"]}>{(p) => <Signing project={p} />}</ProjectGate>;
@@ -27,10 +27,11 @@ function Signing({ project: p }: { project: Project }) {
   const signedCount = p.members.filter((m) => m.signed).length;
   const started = p.status !== "signing";
 
-  const requestChanges = (e: React.FormEvent) => {
+  const requestChanges = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!note.trim()) return;
-    actions.requestChanges(p.id, note);
+    setChangeOpen(false);
+    if (!(await perform.requestChanges(p.id, note))) return;
     notify("Change request sent. The agreement is back in editing.");
     router.push(routes.agreement(p.id));
   };
@@ -146,7 +147,9 @@ function Signing({ project: p }: { project: Project }) {
       <Dialog open={signOpen} onClose={() => setSignOpen(false)} labelledBy="sign-title" className="w-[min(480px,calc(100%-32px))]">
         <DialogTitle id="sign-title">Agree and sign</DialogTitle>
         <p className="text-sm leading-relaxed text-ink-muted">Confirm that you agree to the assigned tasks, points, completion criteria, and deposit rules.</p>
-        <p className="mt-3 text-xs text-ink-dim">Mock mode · no wallet signature or blockchain transaction is sent.</p>
+        <p className="mt-3 text-xs text-ink-dim">
+          {isServiceSession() ? "Your wallet will ask you to approve the sign_agreement transaction." : "Mock mode · no wallet signature or blockchain transaction is sent."}
+        </p>
         <div className="mt-5 flex justify-end gap-2.5">
           <button type="button" className={btn.secondary} onClick={() => setSignOpen(false)}>
             Cancel
@@ -154,10 +157,9 @@ function Signing({ project: p }: { project: Project }) {
           <button
             type="button"
             className={btn.primary}
-            onClick={() => {
-              actions.sign(p.id);
+            onClick={async () => {
               setSignOpen(false);
-              notify("Signature recorded.");
+              if (await perform.sign(p.id)) notify("Signature recorded.");
             }}
           >
             Confirm signature

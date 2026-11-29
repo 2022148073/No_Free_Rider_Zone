@@ -139,4 +139,18 @@ describe("projects & access control", () => {
     await expect(repo.createReview(a, projectId, taskId, { submissionId: sub.id, decision: "approved", reason: "" })).rejects.toSatisfy((e) => code(e) === "23505");
     expect((await repo.listNotifications(b)).map((n) => n.kind)).toContain("submission_rejected");
   });
+
+  it("첨부 파일: 제출자만 올리고(이름 일치·1회), 멤버만 내려받는다", async () => {
+    const taskId = crypto.randomUUID();
+    await repo.saveTaskContent(a, projectId, taskId, { title: "Report", description: "", criteria: [], due: "2026-12-10", hours: null, why: null });
+    const sub = await repo.createSubmission(b, projectId, taskId, { url: "", note: "report", fileName: "report.pdf", checked: [] });
+    const file = { name: "report.pdf", type: "application/pdf", data: new Uint8Array([1, 2, 3]), sha256: "ab".repeat(32) };
+    await expect(repo.saveSubmissionFile(a, projectId, taskId, sub.id, file)).rejects.toSatisfy((e) => code(e) === 403); // 제출자 아님
+    await expect(repo.saveSubmissionFile(b, projectId, taskId, sub.id, { ...file, name: "other.pdf" })).rejects.toSatisfy((e) => code(e) === 400);
+    await repo.saveSubmissionFile(b, projectId, taskId, sub.id, file);
+    await expect(repo.saveSubmissionFile(b, projectId, taskId, sub.id, file)).rejects.toSatisfy((e) => code(e) === 409); // 한 번만
+    expect(Array.from((await repo.getSubmissionFile(a, projectId, taskId, sub.id)).data)).toEqual([1, 2, 3]);
+    await expect(repo.getSubmissionFile(x, projectId, taskId, sub.id)).rejects.toSatisfy((e) => code(e) === 403); // 외부인
+    expect((await repo.getProjectDetail(a, projectId)).submissions.find((v) => v.id === sub.id)?.hasFile).toBe(true);
+  });
 });

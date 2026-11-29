@@ -37,6 +37,8 @@ export type TaskStatus = "ready" | "progress" | "review" | "done";
 export interface Submission {
   /** 서버에 저장된 제출 id (서비스 모드) */
   id?: string;
+  /** 첨부 파일을 내려받을 수 있는지 (서비스 모드, 서버에 저장됨) */
+  hasFile?: boolean;
   /** 체크한 완료 기준 index */
   checked: number[];
   url: string;
