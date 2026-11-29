@@ -1,5 +1,5 @@
-// 합의서: 태스크 생성·수정·삭제, 합의서 제안·서명·변경 요청 (S7~S10). 명세: docs/INTERFACE.md
-// 태스크는 Agreement 단계에서만 바뀐다. Signing부터는 금전 규칙(담당자·포인트)이 고정된다.
+// Agreement: create/update/remove tasks, propose/sign the agreement, request changes (S7–S10). Spec: docs/INTERFACE.md
+// Tasks change only in the Agreement stage. From Signing on, the money rules (assignees, points) are fixed.
 
 use anchor_lang::prelude::*;
 
@@ -41,12 +41,12 @@ pub struct RemoveTask<'info> {
     pub project: Account<'info, Project>,
     #[account(mut, has_one = project @ NfrError::AccountMismatch, has_one = payer @ NfrError::AccountMismatch, close = payer)]
     pub task: Account<'info, Task>,
-    /// CHECK: rent를 돌려받을 계정. `task.payer`와 같아야 한다 (has_one)
+    /// CHECK: account that gets the rent back. Must equal `task.payer` (has_one)
     #[account(mut)]
     pub payer: UncheckedAccount<'info>,
 }
 
-/// propose_agreement, sign_agreement, request_changes 공용
+/// Shared by propose_agreement, sign_agreement and request_changes
 #[derive(Accounts)]
 pub struct AgreementAction<'info> {
     pub member: Signer<'info>,
@@ -63,7 +63,7 @@ fn require_points(points: u16) -> Result<()> {
     Ok(())
 }
 
-/// 멤버별 배정 포인트·개수를 더하거나(add=true) 뺀다
+/// Adds (add=true) or subtracts a member's assigned points and task count
 fn adjust_member(p: &mut Project, assignee: usize, points: u16, add: bool) -> Result<()> {
     let m = &mut p.members[assignee];
     if add {
@@ -78,7 +78,7 @@ fn adjust_member(p: &mut Project, assignee: usize, points: u16, add: bool) -> Re
     Ok(())
 }
 
-/// Agreement 단계에서 멤버가 태스크를 만든다. 담당자도 멤버여야 한다.
+/// A member creates a task in the Agreement stage. The assignee must also be a member.
 pub fn create_task(ctx: Context<CreateTask>, assignee: Pubkey, points: u16, content_hash: [u8; 32]) -> Result<()> {
     let author = ctx.accounts.author.key();
     let project_key = ctx.accounts.project.key();
@@ -109,7 +109,7 @@ pub fn create_task(ctx: Context<CreateTask>, assignee: Pubkey, points: u16, cont
     Ok(())
 }
 
-/// Agreement 단계에서 담당자·포인트·내용 해시를 바꾼다.
+/// Changes assignee, points and content hash in the Agreement stage.
 pub fn update_task(ctx: Context<UpdateTask>, assignee: Pubkey, points: u16, content_hash: [u8; 32]) -> Result<()> {
     let author = ctx.accounts.author.key();
     let p = &mut ctx.accounts.project;
@@ -130,7 +130,7 @@ pub fn update_task(ctx: Context<UpdateTask>, assignee: Pubkey, points: u16, cont
     Ok(())
 }
 
-/// Agreement 단계에서 태스크를 지운다. 계정 rent는 만든 사람에게 돌아간다.
+/// Removes a task in the Agreement stage. The account rent goes back to its creator.
 pub fn remove_task(ctx: Context<RemoveTask>) -> Result<()> {
     let author = ctx.accounts.author.key();
     let p = &mut ctx.accounts.project;
@@ -146,8 +146,8 @@ pub fn remove_task(ctx: Context<RemoveTask>) -> Result<()> {
     Ok(())
 }
 
-/// 서명 요청 (S7 → S10). 포인트 합계 100, 모든 멤버가 태스크 1개 이상일 때만.
-/// agreement_hash = 오프체인 합의서(태스크 목록·포인트·담당자·내용 해시·보증금·마감)의 sha256.
+/// Signature request (S7 → S10). Only when points total 100 and every member has at least one task.
+/// agreement_hash = sha256 of the off-chain agreement (task list, points, assignees, content hashes, deposit, deadlines).
 pub fn propose_agreement(ctx: Context<AgreementAction>, agreement_hash: [u8; 32]) -> Result<()> {
     let member = ctx.accounts.member.key();
     let p = &mut ctx.accounts.project;
@@ -167,7 +167,7 @@ pub fn propose_agreement(ctx: Context<AgreementAction>, agreement_hash: [u8; 32]
     Ok(())
 }
 
-/// 합의서 서명. 제안된 해시와 같아야 한다. 전원이 서명하면 프로젝트가 시작된다(Active).
+/// Signs the agreement. Must match the proposed hash. The project starts (Active) when everyone has signed.
 pub fn sign_agreement(ctx: Context<AgreementAction>, agreement_hash: [u8; 32]) -> Result<()> {
     let member = ctx.accounts.member.key();
     let p = &mut ctx.accounts.project;
@@ -186,7 +186,7 @@ pub fn sign_agreement(ctx: Context<AgreementAction>, agreement_hash: [u8; 32]) -
     Ok(())
 }
 
-/// 서명 중 변경 요청 → Agreement로 돌아가고 서명을 모두 지운다. 사유는 오프체인.
+/// Change request while signing → back to Agreement and all signatures cleared. The reason is off-chain.
 pub fn request_changes(ctx: Context<AgreementAction>) -> Result<()> {
     let member = ctx.accounts.member.key();
     let p = &mut ctx.accounts.project;

@@ -1,4 +1,4 @@
-// 디자인(S1~S16) 공용 아이콘. 소유자: C
+// Shared icons for the screens (S1–S16). Owner: C
 
 const PATHS = {
   home: <path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z" />,

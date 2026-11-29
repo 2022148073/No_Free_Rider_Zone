@@ -1,6 +1,6 @@
 "use client";
 
-// S12 / Task detail and submission. 보드(S11·S14) 위 모달. 내 태스크 시작·증빙 제출, 다른 사람 태스크 보기. 소유자: D
+// S12 / Task detail and submission. Modal over the board (S11, S14). Start and submit my tasks, view others' tasks. Owner: D
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -174,7 +174,7 @@ function SubmissionForm({ project: p, task: t, onDone }: { project: Project; tas
             </button>
           </div>
         )}
-        <p className="mt-1.5 text-[11px] text-ink-dim">Mock mode · only the file name is recorded, nothing is uploaded.</p>
+        <p className="mt-1.5 text-[11px] text-ink-dim">Files up to 5 MB.</p>
       </div>
       <div>
         <label htmlFor="evidence-note" className={label}>
@@ -271,7 +271,7 @@ function ReadOnly({ project: p, task: t, mine }: { project: Project; task: Task;
             className={btn.secondary}
             onClick={() => {
               actions.simulateReviews(p.id, t.id);
-              notify("Teammates approved your submission (demo).");
+              notify("Teammates approved your submission.");
             }}
           >
             Simulate teammate reviews
@@ -305,7 +305,7 @@ function ReadOnly({ project: p, task: t, mine }: { project: Project; task: Task;
   );
 }
 
-/** 제출 첨부 파일 (서버에 저장돼 있으면 내려받기 링크) */
+/** Submission attachment (a download link if stored on the server) */
 function FileLink({ projectId, taskId, submission: s }: { projectId: string; taskId: string; submission: NonNullable<Task["submission"]> }) {
   const href = perform.submissionFileUrl(projectId, taskId, s);
   return href ? (

@@ -1,16 +1,16 @@
-// 지갑 서명 로그인 (Sign-In With Solana 형식의 문장 + ed25519 검증). 소유자: C
-// 흐름: POST /api/auth/nonce → 서버가 nonce·만료가 들어간 문장을 만들어 저장 → 지갑 signMessage
-//      → POST /api/auth/verify → nonce를 원자적으로 소비(재사용 불가) → 저장된 문장에 대한 서명 검증 → 세션 쿠키
+// Wallet sign-in (Sign-In-With-Solana style message + ed25519 verification). Owner: C
+// Flow: POST /api/auth/nonce → server builds and stores a message with nonce and expiry → wallet signMessage
+//      → POST /api/auth/verify → consume the nonce atomically (no reuse) → verify the signature over the stored message → session cookie
 import { createPublicKey, randomBytes, verify } from "node:crypto";
 
 import { PublicKey } from "@solana/web3.js";
 
 import { dbConfigured, getDb } from "../db";
 
-/** nonce 유효 시간 */
+/** Nonce lifetime */
 export const NONCE_TTL_MS = 5 * 60 * 1000;
 
-// ed25519 공개키 32바이트 → SPKI DER
+// 32-byte ed25519 public key → SPKI DER
 const SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
 export function verifyWalletSignature(wallet: string, message: string, signature: Uint8Array): boolean {
@@ -39,7 +39,7 @@ export function buildSignInMessage(a: { domain: string; uri: string; wallet: str
   ].join("\n");
 }
 
-// ---------- nonce 저장소 (DB가 없으면 메모리: 단일 서버 개발용) ----------
+// ---------- Nonce store (in memory without a DB: single-server development only) ----------
 
 interface NonceRecord {
   wallet: string;
@@ -65,7 +65,7 @@ export async function issueNonce(a: { domain: string; uri: string; wallet: strin
   return { nonce, message, expiresAt: expiresAt.toISOString() };
 }
 
-/** nonce를 한 번만 꺼낸다. 이미 쓰였거나 만료됐으면 null */
+/** Takes a nonce exactly once. null if already used or expired */
 export async function consumeNonce(nonce: string, now = new Date()): Promise<{ wallet: string; message: string } | null> {
   if (dbConfigured()) {
     const rows = await getDb().query<{ wallet: string; message: string }>(

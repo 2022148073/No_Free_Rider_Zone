@@ -1,4 +1,4 @@
-// GET /api/invites/:code → 초대 미리보기 / POST → 수락 (오프체인 접근 목록에 추가). 소유자: C
+// GET /api/invites/:code → invitation preview / POST → accept (added to the off-chain access list). Owner: C
 import { handle, json, requireDb, requireSession, str } from "@/server/http";
 import { acceptInvite, previewInvite } from "@/server/repo";
 

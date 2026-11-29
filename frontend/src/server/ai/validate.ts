@@ -1,5 +1,5 @@
-// AI 초안 요청·응답 검증 (순수 함수, 단위 테스트 대상). 소유자: C
-// 응답의 포인트를 몰래 고치지 않는다 — 규칙에 맞지 않으면 거부하고 generate.ts가 한 번 재요청한다.
+// AI draft request/response validation (pure functions, unit tested). Owner: C
+// Never silently fixes points — rule violations are rejected and generate.ts retries once.
 
 import {
   AI_LIMITS,
@@ -19,7 +19,7 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** YYYY-MM-DD 형식이고 실제 존재하는 날짜인지 */
+/** YYYY-MM-DD format and a real calendar date */
 export function isValidDate(s: unknown): s is string {
   if (typeof s !== "string" || !DATE_RE.test(s)) return false;
   const d = new Date(`${s}T00:00:00Z`);
@@ -69,7 +69,7 @@ function member(v: unknown, i: number): Result<AiMemberInput> {
   };
 }
 
-/** POST /api/ai/draft 본문 검증 */
+/** Validates the POST /api/ai/draft body */
 export function validateDraftRequest(body: unknown): Result<AiDraftRequest> {
   if (!isObject(body)) return { ok: false, error: "body must be an object" };
   const p = body.project;
@@ -116,7 +116,7 @@ export function validateDraftRequest(body: unknown): Result<AiDraftRequest> {
   };
 }
 
-/** 하루 전 날짜 (YYYY-MM-DD) */
+/** The day before (YYYY-MM-DD) */
 export function dayBefore(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);
@@ -124,9 +124,9 @@ export function dayBefore(date: string): string {
 }
 
 /**
- * AI가 만든 태스크 목록 검증. 모든 위반을 모아 돌려준다 (재요청 프롬프트에 사용).
- * - 개수 = 요청 count, 포인트 1~100 정수·합 100, 실제 팀원에게만 배정, 팀원마다 1개 이상
- * - 마감일: today 이상, 프로젝트 마감일보다 앞
+ * Validates the AI's task list and returns every violation (used in the retry prompt).
+ * - count = requested count, points are integers 1–100 totaling 100, only real members, at least one task per member
+ * - due dates: on or after today, before the project deadline
  */
 export function validateDraftTasks(tasks: unknown, req: AiDraftRequest): { ok: true; value: AiDraftTask[] } | { ok: false; errors: string[] } {
   if (!Array.isArray(tasks)) return { ok: false, errors: ["tasks must be an array"] };

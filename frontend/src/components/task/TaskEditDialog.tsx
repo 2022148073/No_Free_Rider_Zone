@@ -1,6 +1,6 @@
 "use client";
 
-// 태스크 추가·수정 모달 (S7 합의서, S9 AI 초안 공용). 소유자: D
+// Add/edit task modal (shared by the S7 agreement and S9 AI draft). Owner: D
 
 import { useState } from "react";
 
@@ -18,7 +18,7 @@ interface Props {
   onClose: () => void;
 }
 
-/** 열 때마다 key로 새로 마운트해 초기값을 맞춘다 */
+/** Remounted with a key each time it opens so the initial values are fresh */
 export function TaskEditDialog({ project, task, heading, showHours, onSave, onDelete, onClose }: Props) {
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);

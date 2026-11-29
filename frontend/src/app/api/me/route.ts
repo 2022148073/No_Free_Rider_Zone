@@ -1,4 +1,4 @@
-// GET /api/me → 내 프로필 / PUT {displayName} → 표시 이름 저장 (지갑 = 세션). 소유자: C
+// GET /api/me → my profile / PUT {displayName} → save the display name (wallet = session). Owner: C
 import { handle, json, notFound, readJson, requireDb, requireSession, str } from "@/server/http";
 import { getProfile, upsertProfile } from "@/server/repo";
 

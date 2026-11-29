@@ -1,4 +1,4 @@
-// ★ 공유 파일. docs/INTERFACE.md "에러"와 1:1. 새 에러는 맨 아래에만 추가한다 (코드 번호가 순서로 정해짐).
+// ★ Shared file. Matches docs/INTERFACE.md "Errors". Add new errors only at the bottom (codes follow the order).
 
 use anchor_lang::prelude::*;
 

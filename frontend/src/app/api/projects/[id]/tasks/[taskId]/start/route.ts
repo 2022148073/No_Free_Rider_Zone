@@ -1,4 +1,4 @@
-// POST /api/projects/:id/tasks/:taskId/start → "Start task" 표시를 팀원과 공유 (온체인 담당자 본인만). 소유자: C
+// POST /api/projects/:id/tasks/:taskId/start → share the "Start task" marker with teammates (on-chain assignee only). Owner: C
 import { readTask } from "@/server/chain";
 import { forbidden, handle, json, requireDb, requireSession, uuid } from "@/server/http";
 import { badRequest } from "@/server/errors";

@@ -1,6 +1,6 @@
-// 서비스 모드(실제 지갑 + 서버)에서 목업 저장소와 서버 API를 잇는 변환 함수. 소유자: C
-// - 서버에는 오프체인 데이터만 저장한다. 보증금·상태·포인트·담당자·서명·승인·정산은 온체인 연동 전까지 이 브라우저의 임시 값이다.
-// - 이 파일은 store.ts를 import 하지 않는다 (순수 변환 + API 호출).
+// Conversions between the app store and the server API in service mode (real wallet + server). Owner: C
+// - The server stores off-chain data only. Deposits, status, points, assignees, signatures, approvals and settlement come from the chain.
+// - This file does not import store.ts (pure conversions + API calls).
 
 import type { DraftDto, DraftTaskDto, ProjectDetailDto, WorkingStyleDto } from "@/lib/backend/types";
 import { USE_MOCK } from "../solana/config";
@@ -12,15 +12,15 @@ import type { ProjectView, TaskView } from "../solana/types";
 
 import type { AiDraft, ChainProject, Project, Role, Task, TaskStatus, WorkingStyle } from "./types";
 
-/** NEXT_PUBLIC_USE_MOCK=false면 실제 지갑 세션은 서버를 쓴다. 데모 지갑은 항상 목업 */
+/** With NEXT_PUBLIC_USE_MOCK=false, real-wallet sessions use the server. The guest wallet always uses sample data */
 export const SERVICE_ENABLED = !USE_MOCK;
 
-/** AI 초안 최소 개수 = 팀원 수 (모든 팀원에게 태스크가 하나 이상 필요) */
+/** Minimum AI draft size = team size (every member needs at least one task) */
 export function minDraftCount(memberCount: number, floor: number): number {
   return Math.max(floor, memberCount);
 }
 
-// ---------- 서버 → 앱 ----------
+// ---------- Server → app ----------
 
 export function styleFromDto(s: WorkingStyleDto): WorkingStyle {
   const roles = (xs: string[]) => xs.filter((x): x is Role => (AI_ROLES as readonly string[]).includes(x)) as Role[];
@@ -70,7 +70,7 @@ const STATUS: Record<ProjectView["status"], Project["status"]> = {
   Cancelled: "cancelled",
 };
 
-/** 온체인 계정(bigint) → 앱 저장용 요약(문자열 금액) */
+/** On-chain account (bigint) → app summary (amounts as strings) */
 export function chainFromView(v: ProjectView): ChainProject {
   return {
     address: v.address,
@@ -99,7 +99,7 @@ export function chainFromView(v: ProjectView): ChainProject {
   };
 }
 
-/** 이름·설명·업무 성향·초안·변경 요청 등 오프체인 값만 덮어쓴다 (온체인 값은 건드리지 않는다) */
+/** Overwrites off-chain values only (names, descriptions, working styles, drafts, change requests); on-chain values are untouched */
 function overlayOffchain(local: Project | undefined, d: ProjectDetailDto): Project {
   const created = Date.parse(d.createdAt);
   const p: Project = local
@@ -138,11 +138,11 @@ function overlayOffchain(local: Project | undefined, d: ProjectDetailDto): Proje
 }
 
 /**
- * 서버 오프체인 데이터 + 온체인 계정 → 화면용 Project.
- * - view === undefined: 온체인 조회 전·실패 → 마지막으로 알던 온체인 값을 유지 (처음이면 chain undefined = 로딩)
- * - view === null: 온체인 계정 없음 → chain null (미확정). 입금·상태를 지어내지 않는다
- * - view 있음: 상태·마감·멤버·입금·서명·담당자·포인트·제출·승인·환급·정산을 온체인 값으로 채운다
- * DB와 온체인은 Project PDA / Task PDA(또는 index)로 잇는다. 화면 경로의 id는 DB uuid 그대로다.
+ * Server off-chain data + on-chain accounts → Project for the screens.
+ * - view === undefined: chain not read yet or failed → keep the last known on-chain values (chain undefined = loading on first load)
+ * - view === null: no on-chain account → chain null (unconfirmed). Deposits and status are never invented
+ * - view present: status, deadlines, members, deposits, signatures, assignees, points, submissions, approvals, refunds and settlement come from the chain
+ * DB and chain are linked by Project PDA / Task PDA (or index). Route ids remain the DB uuids.
  */
 export function mergeServerProject(local: Project | undefined, d: ProjectDetailDto, view?: ProjectView | null, chainTasks: TaskView[] = []): Project {
   const p = overlayOffchain(local, d);
@@ -169,7 +169,7 @@ export function mergeServerProject(local: Project | undefined, d: ProjectDetailD
   p.deadline = view.deadline * 1000;
   p.cleanupEndsAt = view.cleanupEndsAt ? view.cleanupEndsAt * 1000 : null;
 
-  // 멤버: 온체인 순서(승인 비트마스크 index) 그대로. 모집 중에는 초대만 수락하고 아직 입금하지 않은 사람을 미입금으로 덧붙인다
+  // Members: in on-chain order (approval bitmask index). While recruiting, people who accepted the invite but have not deposited are appended as unpaid
   const nameOf = (w: string) => d.members.find((m) => m.wallet === w)?.displayName ?? shortWallet(w);
   const styleOf = (w: string) => (d.workingStyles[w] ? styleFromDto(d.workingStyles[w]) : null);
   p.members = c.members.map((m) => ({ wallet: m.wallet, name: nameOf(m.wallet), paid: BigInt(m.deposited) > 0n, signed: m.signed, claimed: m.claimed, workingStyle: styleOf(m.wallet) }));
@@ -179,7 +179,7 @@ export function mergeServerProject(local: Project | undefined, d: ProjectDetailD
     }
   }
 
-  // 태스크: 온체인 Task + DB 내용
+  // Tasks: on-chain Task + DB content
   const prev = local?.tasks ?? [];
   const used = new Set<string>();
   const tasks: Task[] = chainTasks.map((t) => {
@@ -229,7 +229,7 @@ export function mergeServerProject(local: Project | undefined, d: ProjectDetailD
       },
     };
   });
-  // 합의 단계: 아직 온체인에 없는 DB 태스크(초안·실패)도 보여 준다. 담당자·포인트는 이 브라우저에서 입력한 값만 쓴다
+  // Agreement stage: also show DB tasks not on-chain yet (drafts or failed); assignee and points come only from this browser's input
   if (c.status === "agreement") {
     for (const db of d.tasks) {
       if (used.has(db.id) || db.taskPda) continue;
@@ -241,7 +241,7 @@ export function mergeServerProject(local: Project | undefined, d: ProjectDetailD
   return p;
 }
 
-// ---------- 앱 → 서버 ----------
+// ---------- App → server ----------
 
 export function taskContent(t: Task) {
   return { title: t.title.trim(), description: t.description.trim(), criteria: t.criteria.map((c) => c.trim()).filter(Boolean), due: t.due, hours: t.hours, why: t.why };
@@ -265,8 +265,8 @@ export function styleToDto(s: WorkingStyle): WorkingStyleDto {
 }
 
 /**
- * AI 요청. 팀원은 순서대로 m1..mN 별칭으로만 보낸다 (지갑 주소·이름은 보내지 않는다).
- * aliases: 별칭 → 지갑 (응답을 되돌릴 때 이 브라우저에서만 쓴다)
+ * AI request. Members are sent only as aliases m1..mN in order (no wallet addresses or names).
+ * aliases: alias → wallet (used only in this browser to map the response back)
  */
 export function buildAiRequest(p: Project, input: DraftInput, now: number): { req: AiDraftRequest; aliases: Record<string, string> } {
   const aliases: Record<string, string> = {};
@@ -279,7 +279,7 @@ export function buildAiRequest(p: Project, input: DraftInput, now: number): { re
   });
   return {
     req: {
-      // AI 검증은 날짜 단위(마감일 > 오늘)다. 시연용처럼 오늘 끝나는 프로젝트는 내일을 계획 마감일로 보낸다 (태스크 마감일 = 오늘)
+      // AI validation works in whole days (deadline > today). Projects ending today (custom timing) send tomorrow as the planning deadline (task due dates = today)
       project: { name: p.name, description: p.description, brief: input.brief, deadline: toDateInput(p.deadline) > toDateInput(now) ? toDateInput(p.deadline) : toDateInput(now + 86_400_000), today: toDateInput(now) },
       members,
       count: input.count,
@@ -289,7 +289,7 @@ export function buildAiRequest(p: Project, input: DraftInput, now: number): { re
   };
 }
 
-/** AI 응답 → 앱 Task. 담당자는 별칭을 지갑으로 되돌린다 */
+/** AI response → app Task. Maps aliases back to wallets */
 export function tasksFromAi(tasks: AiDraftTask[], aliases: Record<string, string>, newId: () => string): Task[] {
   return tasks.map((t) => ({
     ...blankTask(newId()),
@@ -304,7 +304,7 @@ export function tasksFromAi(tasks: AiDraftTask[], aliases: Record<string, string
   }));
 }
 
-/** 초대 링크 (서비스 모드). 데모는 예전 표시용 주소를 쓴다 */
+/** Invite link (service mode). Guest mode uses the display-only address */
 export function inviteUrl(code: string, origin: string): string {
   return `${origin}/invite/${code}`;
 }

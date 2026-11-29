@@ -1,8 +1,8 @@
 "use client";
 
-// 네이티브 <dialog> 모달. open이 true면 showModal(), Esc·배경 클릭은 onClose. 소유자: C
-// Next 16은 떠난 페이지를 <Activity>로 숨겨 둔다(언마운트하지 않음). 모달을 닫지 않으면 문서 전체가 inert가 되므로
-// 숨겨질 때 layout effect cleanup에서 닫고, 다시 보일 때 연다 (node_modules/next/dist/docs/.../preserving-ui-state.md).
+// Native <dialog> modal. open = true calls showModal(); Esc and backdrop clicks call onClose. Owner: C
+// Next 16 hides pages you leave with <Activity> (not unmounted). An open modal would make the whole document inert,
+// so it is closed in a layout effect cleanup when hidden and reopened when shown (node_modules/next/dist/docs/.../preserving-ui-state.md).
 
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
@@ -12,7 +12,7 @@ import { btn, cn } from "./styles";
 interface DialogProps {
   open: boolean;
   onClose: () => void;
-  /** 접근성 제목 id (DialogTitle의 id와 같게) */
+  /** Accessible title id (same as DialogTitle's id) */
   labelledBy: string;
   className?: string;
   children: ReactNode;

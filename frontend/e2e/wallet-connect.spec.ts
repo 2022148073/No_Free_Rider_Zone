@@ -1,5 +1,5 @@
-// S1 실제 지갑 연결 흐름. 확장 프로그램 없이 검증하려고 Wallet Standard 규약대로 가짜 지갑("E2E Wallet")을 페이지에 등록한다.
-// wallet-adapter 입장에서는 Phantom 같은 실제 지갑과 같은 경로(모달 → 선택 → standard:connect)로 연결된다.
+// S1 real wallet connection flow. To test without an extension, a fake wallet ("E2E Wallet") is registered on the page per the Wallet Standard.
+// To wallet-adapter it connects through the same path as a real wallet like Phantom (modal → select → standard:connect).
 import { PublicKey } from "@solana/web3.js";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -7,7 +7,7 @@ const KEY_BYTES = Array.from({ length: 32 }, (_, i) => i + 1);
 const ADDRESS = new PublicKey(Uint8Array.from(KEY_BYTES)).toBase58();
 const SHORT = `${ADDRESS.slice(0, 4)}...${ADDRESS.slice(-3)}`;
 
-/** Wallet Standard 지갑 등록. reject=true면 연결 요청을 거절한다 */
+/** Registers a Wallet Standard wallet. reject=true rejects connection requests */
 async function installFakeWallet(page: Page, reject = false) {
   await page.addInitScript(
     ({ bytes, address, reject }) => {
@@ -18,7 +18,7 @@ async function installFakeWallet(page: Page, reject = false) {
         publicKey: new Uint8Array(bytes),
         chains: ["solana:devnet", "solana:testnet", "solana:mainnet", "solana:localnet"],
         features: ["solana:signTransaction"],
-        // Wallet Standard의 선택 항목. 표시 이름 입력의 기본값으로 쓰이는지 확인한다
+        // Optional in the Wallet Standard. Checks whether it is used as the default display name
         label: "E2E Account",
       };
       let accounts: (typeof account)[] = [];
@@ -62,7 +62,7 @@ async function installFakeWallet(page: Page, reject = false) {
           },
         },
       };
-      // 테스트에서 "지갑 앱 쪽에서 연결 끊기"를 흉내 내기 위한 핸들
+      // Handle used to simulate "disconnecting from the wallet app" in tests
       (window as unknown as { __e2eWallet: { disconnect: () => Promise<void> } }).__e2eWallet = {
         disconnect: () => wallet.features["standard:disconnect"].disconnect(),
       };
@@ -85,7 +85,7 @@ async function connectFromS1(page: Page) {
   await page.getByRole("button", { name: /E2E Wallet/ }).click();
 }
 
-/** 처음 연결한 지갑의 표시 이름 입력 */
+/** Display name prompt for a wallet connecting for the first time */
 async function setDisplayName(page: Page, name: string) {
   const dialog = page.getByRole("dialog", { name: "What should your team call you?" });
   await expect(dialog).toBeVisible({ timeout: 30_000 });
@@ -152,9 +152,9 @@ test("disconnecting inside the wallet ends the session", async ({ page }) => {
 
 test("the demo wallet works without any wallet installed", async ({ page }) => {
   await freshStart(page);
-  await page.getByRole("button", { name: "Explore with a demo wallet" }).click();
+  await page.getByRole("button", { name: "Explore without a wallet" }).click();
   await expect(page).toHaveURL(/\/projects$/, { timeout: 30_000 });
-  await expect(sidebar(page).getByText("Demo wallet")).toBeVisible();
+  await expect(sidebar(page).getByText("Guest")).toBeVisible();
 });
 
 test("a new wallet is asked for a name, prefilled from the wallet account label", async ({ page }) => {

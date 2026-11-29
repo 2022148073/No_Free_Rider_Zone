@@ -1,10 +1,10 @@
-// 서버 API(src/app/api/**)와 클라이언트가 주고받는 오프체인 데이터 형식. 소유자: C
-// 온체인이 원본인 값(보증금·상태·포인트·담당자·서명·승인·환급·정산)은 여기에 없다.
-// 예외: DraftTaskDto.assignee/points(AI 초안 제안), AgreementDto.content(합의서 해시 원문 스냅샷).
+// Off-chain data exchanged between the server API (src/app/api/**) and the client. Owner: C
+// Values whose source of truth is on-chain (deposits, status, points, assignees, signatures, approvals, refunds, settlement) are not here.
+// Exceptions: DraftTaskDto.assignee/points (AI draft proposal), AgreementDto.content (snapshot of the agreement hash input).
 
 import type { Hash32 } from "@/lib/solana/types";
 
-/** draft: DB에만 있음 · pending: 트랜잭션 보냄 · confirmed: 온체인 해시 확인 · failed: 실패(재시도 가능) */
+/** draft: DB only · pending: transaction sent · confirmed: on-chain hash verified · failed: failed (can retry) */
 export type SyncStatus = "draft" | "pending" | "confirmed" | "failed";
 
 export interface SyncDto {
@@ -19,7 +19,7 @@ export interface ProfileDto {
 
 export interface SessionDto {
   wallet: string;
-  /** 세션 만료 (Unix 초) */
+  /** Session expiry (Unix seconds) */
   exp: number;
   profile: ProfileDto | null;
 }
@@ -56,9 +56,9 @@ export interface TaskContentDto extends TaskContentInput {
   why: string | null;
   contentHash: Hash32;
   sync: SyncDto;
-  /** 담당자가 "Start task"를 누른 시각 (진행 중 표시, 온체인 상태 아님) */
+  /** When the assignee pressed "Start task" (in-progress marker, not an on-chain state) */
   startedAt: string | null;
-  /** 확정 후 update_task로 올릴 수정안 */
+  /** Pending revision to push with update_task after confirmation */
   pending: { content: TaskContentInput; hash: Hash32; txSignature: string | null } | null;
 }
 
@@ -66,9 +66,9 @@ export interface DraftTaskDto extends TaskContentInput {
   id: string;
   hours: number | null;
   why: string | null;
-  /** 제안된 담당자 지갑 (초안) */
+  /** Proposed assignee wallet (draft) */
   assignee: string | null;
-  /** 제안된 포인트 (초안) */
+  /** Proposed points (draft) */
   points: number;
 }
 
@@ -78,7 +78,7 @@ export interface DraftDto {
   count: number;
   approach: "even" | "strengths";
   tasks: DraftTaskDto[];
-  /** AI 모델 id. null이면 AI가 만든 것이 아님 */
+  /** AI model id. null if not produced by the AI */
   model: string | null;
   edited: boolean;
   regenerationsLeft: number;
@@ -123,7 +123,7 @@ export interface SubmissionDto {
   submissionHash: Hash32;
   sync: SyncDto;
   createdAt: string;
-  /** 첨부 파일이 서버에 저장돼 있어 내려받을 수 있는지 */
+  /** Whether the attachment is stored on the server and can be downloaded */
   hasFile: boolean;
   reviews: ReviewDto[];
 }
@@ -133,7 +133,7 @@ export interface ProjectDto {
   name: string;
   description: string;
   leader: string;
-  /** create_project의 project_id (u64, 10진 문자열) */
+  /** create_project project_id (u64 as a decimal string) */
   onchainProjectId: string;
   projectPda: string;
   metaHash: Hash32;
@@ -180,9 +180,9 @@ export interface NotificationDto {
   createdAt: string;
 }
 
-/** POST /api/sync — 온체인 트랜잭션 결과를 오프체인 레코드에 반영 */
+/** POST /api/sync — records on-chain transaction results on off-chain records */
 export type SyncKind = "project" | "task" | "task_update" | "agreement" | "submission" | "review";
-/** removed: remove_task 확인 후 DB 행 삭제 */
+/** removed: delete the DB row after remove_task is confirmed */
 export type SyncAction = "sent" | "failed" | "confirm" | "removed";
 
 export interface ApiErrorBody {

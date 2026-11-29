@@ -1,4 +1,4 @@
-// 프로젝트 생성·참여·멤버 확정 (S3·S4·S5). 명세: docs/INTERFACE.md
+// Create, join and lock members (S3, S4, S5). Spec: docs/INTERFACE.md
 
 use anchor_lang::prelude::*;
 
@@ -40,7 +40,7 @@ pub struct LockMembers<'info> {
     pub project: Account<'info, Project>,
 }
 
-/// 팀장이 members[0]이 되고 보증금을 바로 예치한다. Recruiting.
+/// The leader becomes members[0] and deposits immediately. Recruiting.
 #[allow(clippy::too_many_arguments)]
 pub fn create_project(
     ctx: Context<CreateProject>,
@@ -88,7 +88,7 @@ pub fn create_project(
     Ok(())
 }
 
-/// Recruiting, 입금 마감 전, 빈자리가 있을 때 보증금을 예치하고 참여한다.
+/// Recruiting, before the deposit deadline, with an open seat: deposit and join.
 pub fn join_project(ctx: Context<JoinProject>) -> Result<()> {
     let now = Project::now()?;
     let member = ctx.accounts.member.key();
@@ -116,7 +116,7 @@ pub fn join_project(ctx: Context<JoinProject>) -> Result<()> {
     Ok(())
 }
 
-/// 정원이 모두 차면 팀장이 멤버를 확정한다. 보증금 풀이 고정되고 Agreement로 넘어간다.
+/// When the team is full, the leader locks the members. The deposit pool is fixed and the project moves to Agreement.
 pub fn lock_members(ctx: Context<LockMembers>) -> Result<()> {
     let p = &mut ctx.accounts.project;
     require!(p.status == ProjectStatus::Recruiting, NfrError::InvalidStatus);
@@ -127,7 +127,7 @@ pub fn lock_members(ctx: Context<LockMembers>) -> Result<()> {
         .iter()
         .try_fold(0u64, |acc, m| acc.checked_add(m.deposited))
         .ok_or(NfrError::MathOverflow)?;
-    // 금고에 실제로 그만큼 있는지 확인 (rent 몫 제외)
+    // Check the vault really holds that much (excluding the rent)
     let info = p.to_account_info();
     let min = Rent::get()?.minimum_balance(info.data_len());
     require!(info.lamports() >= min.checked_add(pool).ok_or(NfrError::MathOverflow)?, NfrError::PayoutExceedsPool);

@@ -1,6 +1,6 @@
-// 온체인 읽기·트랜잭션 확인 (서버 전용, 읽기만). 소유자: C
-// - Program ID는 클라이언트와 같은 config.PROGRAM_ID, RPC는 SOLANA_RPC_URL(없으면 NEXT_PUBLIC_RPC_URL) — 같은 클러스터여야 한다.
-// - 원본 IDL(snake_case)로 디코딩하므로 계정 필드도 snake_case다.
+// On-chain reads and transaction checks (server only, read-only). Owner: C
+// - Program ID is config.PROGRAM_ID (same as the client); RPC is SOLANA_RPC_URL (or NEXT_PUBLIC_RPC_URL) — must be the same cluster.
+// - Decoded with the raw IDL (snake_case), so account fields are snake_case too.
 import "server-only";
 
 import { BorshAccountsCoder, BorshInstructionCoder, type Idl } from "@anchor-lang/core";
@@ -29,11 +29,11 @@ function decode<T>(name: "Project" | "Task", data: Buffer): T | null {
   try {
     return accounts.decode<T>(name, data);
   } catch {
-    return null; // 다른 계정이거나 형식이 다름
+    return null; // a different account or an unexpected layout
   }
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- BorshAccountsCoder가 디코딩한 계정 */
+/* eslint-disable @typescript-eslint/no-explicit-any -- accounts decoded by BorshAccountsCoder */
 function project(address: string, a: any) {
   return {
     address,
@@ -80,7 +80,7 @@ export async function readTask(pda: string): Promise<ChainTaskRead | null> {
   return a ? task(pda, a) : null;
 }
 
-/** 프로젝트의 살아 있는 태스크 (index 순) */
+/** The project's live tasks (index order) */
 export async function readTasks(projectPda: string): Promise<ChainTaskRead[]> {
   const list = await connection().getProgramAccounts(new PublicKey(PROGRAM_ID), {
     commitment: "confirmed",
@@ -110,7 +110,7 @@ function normalize(tx: VersionedTransactionResponse): NormalizedTx {
   };
 }
 
-/** 트랜잭션이 기대한 instruction·계정·서명자·인자로 성공했는지. 문제없으면 null, 아니면 사유 */
+/** Whether the transaction succeeded with the expected instruction, accounts, signer and args. null if so, otherwise the reason */
 export async function verifyProgramTx(signature: string, expect: IxExpectation): Promise<string | null> {
   const tx = await connection().getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
   return checkProgramTx(tx ? normalize(tx) : null, PROGRAM_ID, expect, (data) => {

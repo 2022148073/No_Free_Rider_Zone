@@ -15,7 +15,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: anchor
-      - run: rustup show  # rust-toolchain.toml 설치
+      - run: rustup show  # installs rust-toolchain.toml
       - run: cargo check -p no_free_rider
       - run: cargo test -p no_free_rider --lib
 

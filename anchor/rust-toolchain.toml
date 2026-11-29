@@ -1,5 +1,5 @@
-# 소유자: A
-# 첫 `anchor build`가 성공한 버전으로 channel을 고정한다 (예: "1.89.0"). SBF 빌드는 Solana platform-tools의 rustc를 쓴다.
+# Owner: A
+# Pin channel to the version of the first successful `anchor build` (e.g. "1.89.0"). SBF builds use the rustc from Solana platform-tools.
 [toolchain]
 channel = "stable"
 components = ["rustfmt", "clippy"]

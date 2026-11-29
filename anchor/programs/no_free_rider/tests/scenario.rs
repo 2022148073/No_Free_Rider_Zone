@@ -1,6 +1,6 @@
-// LiteSVM 온체인 시나리오: 입금 → 합의 → 승인 환급 → 인수 → 정산·수령 + 자금 안전성 필수 검사.
-// 실행 전 SBF 빌드가 필요하다: `anchor build` (또는 ../scripts/build-program.sh) → target/deploy/no_free_rider.so
-// 실행: cargo test -p no_free_rider --test scenario
+// LiteSVM on-chain scenarios: deposit → agreement → approval refunds → takeover → settlement and claims + required fund-safety checks.
+// Needs the SBF build first: `anchor build` (or ../scripts/build-program.sh) → target/deploy/no_free_rider.so
+// Run: cargo test -p no_free_rider --test scenario
 
 use anchor_lang::{AccountDeserialize, InstructionData, ToAccountMetas};
 use litesvm::LiteSVM;
@@ -38,7 +38,7 @@ struct Env {
 impl Env {
     fn new() -> Self {
         let so = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/deploy/no_free_rider.so");
-        assert!(std::path::Path::new(so).exists(), "SBF 빌드가 없습니다. 먼저 `anchor build`를 실행하세요: {so}");
+        assert!(std::path::Path::new(so).exists(), "SBF build missing. Run `anchor build` first: {so}");
         let mut svm = LiteSVM::new();
         svm.add_program_from_file(addr(&program_id()), so).unwrap();
         Self { svm }
@@ -50,7 +50,7 @@ impl Env {
         k
     }
 
-    /// 성공하면 Ok, 실패하면 Err(에러 문자열)
+    /// Ok on success, Err(error string) on failure
     fn send(&mut self, signer: &Keypair, data: Vec<u8>, metas: Vec<anchor_lang::prelude::AccountMeta>) -> Result<(), String> {
         let ix = Instruction {
             program_id: addr(&program_id()),
@@ -60,7 +60,7 @@ impl Env {
                 .collect(),
             data,
         };
-        // 같은 내용의 트랜잭션을 다시 보내도 중복 처리로 막히지 않게 blockhash를 바꾼다
+        // Change the blockhash so sending the same transaction again is not blocked as a duplicate
         self.svm.expire_blockhash();
         let tx = Transaction::new_signed_with_payer(&[ix], Some(&signer.pubkey()), &[signer], self.svm.latest_blockhash());
         self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}", e.err))
@@ -93,8 +93,8 @@ impl Env {
 
 fn expect_err(r: Result<(), String>, e: NfrError) {
     let code = anchor_lang::error::ERROR_CODE_OFFSET + e as u32;
-    let msg = r.expect_err("실패해야 하는 트랜잭션이 성공했습니다");
-    assert!(msg.contains(&format!("Custom({code})")), "기대한 에러 {code}가 아닙니다: {msg}");
+    let msg = r.expect_err("a transaction that should fail succeeded");
+    assert!(msg.contains(&format!("Custom({code})")), "not the expected error {code}: {msg}");
 }
 
 fn project_pda(leader: &Pk, id: u64) -> Pk {
@@ -147,7 +147,7 @@ fn join(env: &mut Env, who: &Keypair, project: Pk) -> Result<(), String> {
     env.send(who, no_free_rider::instruction::JoinProject {}.data(), metas)
 }
 
-/// 프로젝트 생성 (입금 마감·작업 마감은 현재 시각 기준 초)
+/// Creates a project (deposit and work deadlines in seconds from now)
 fn create(env: &mut Env, leader: &Keypair, id: u64, team_size: u8, deposit_in: i64, deadline_in: i64) -> Pk {
     let now = env.now();
     let project = project_pda(&pk(&leader.pubkey()), id);
@@ -166,7 +166,7 @@ fn create(env: &mut Env, leader: &Keypair, id: u64, team_size: u8, deposit_in: i
     project
 }
 
-/// 반환이 끝나면 금고에는 rent-exempt 최소액만 남고, 반환 합계 = 예치 합계
+/// After all withdrawals the vault holds only the rent-exempt minimum and total returned = total deposited
 fn assert_vault_emptied(env: &Env, project: Pk, deposits: u64) {
     let p = env.project(&project);
     assert_eq!((p.pool, p.paid_out), (deposits, deposits));
@@ -181,23 +181,23 @@ fn recruiting_shortfall_cancel_and_withdraw() {
     let project = create(&mut env, &a, 2, 3, 100, 1_000);
     join(&mut env, &b, project).unwrap();
 
-    // 입금 마감 전에는 취소 불가, 취소 전에는 반환 불가
+    // No cancel before the deposit deadline, no withdrawal before cancelling
     expect_err(cancel(&mut env, &x, project), NfrError::NotCancellable);
     expect_err(withdraw(&mut env, &b, project), NfrError::InvalidStatus);
 
-    // 정원 미달로 입금 마감이 지나면 팀장이 아니어도(외부인도) 취소할 수 있다
+    // Short of members after the deposit deadline: anyone (even an outsider) can cancel
     env.warp(101);
     cancel(&mut env, &x, project).unwrap();
     let p = env.project(&project);
-    assert_eq!((p.status, p.pool), (ProjectStatus::Cancelled, 2 * DEPOSIT)); // 모집 중 미확정 풀 → 실제 예치 합계로 고정
+    assert_eq!((p.status, p.pool), (ProjectStatus::Cancelled, 2 * DEPOSIT)); // unlocked pool while recruiting → fixed to actual deposits
     expect_err(cancel(&mut env, &x, project), NfrError::NotCancellable);
-    expect_err(join(&mut env, &c, project), NfrError::InvalidStatus); // 취소 후 참여 차단
+    expect_err(join(&mut env, &c, project), NfrError::InvalidStatus); // joining blocked after cancel
 
-    // 예치자만, 한 번만, 예치액만큼
+    // Depositors only, once, exactly their deposit
     expect_err(withdraw(&mut env, &x, project), NfrError::NotMember);
     let before = env.balance(&b.pubkey());
     withdraw(&mut env, &b, project).unwrap();
-    assert_eq!(env.balance(&b.pubkey()) - before, DEPOSIT - 5_000); // 수수료 5000 lamports
+    assert_eq!(env.balance(&b.pubkey()) - before, DEPOSIT - 5_000); // 5000-lamport fee
     expect_err(withdraw(&mut env, &b, project), NfrError::AlreadyClaimed);
     withdraw(&mut env, &a, project).unwrap();
     assert_vault_emptied(&env, project, 2 * DEPOSIT);
@@ -220,7 +220,7 @@ fn signing_expired_cancel_and_withdraw() {
     member_call(&mut env, &a, project, no_free_rider::instruction::ProposeAgreement { agreement_hash: [9; 32] }.data()).unwrap();
     assert_eq!(env.project(&project).status, ProjectStatus::Signing);
 
-    // 작업 마감 전에는 취소 불가 → 마감이 지나도 서명이 끝나지 않았으면 취소·반환
+    // No cancel before the work deadline → once it passes without all signatures, cancel and withdraw
     expect_err(cancel(&mut env, &b, project), NfrError::NotCancellable);
     env.warp(1_000);
     cancel(&mut env, &b, project).unwrap();
@@ -239,7 +239,7 @@ fn deposit_approve_refund_takeover_settle() {
     let now = env.now();
     let project = project_pda(&ak, 1);
 
-    // 1. 생성 + 팀장 입금
+    // 1. Create + leader deposit
     let data = no_free_rider::instruction::CreateProject {
         project_id: 1,
         meta_hash: [1; 32],
@@ -253,7 +253,7 @@ fn deposit_approve_refund_takeover_settle() {
     let metas = no_free_rider::accounts::CreateProject { leader: ak, project, system_program: system_program() }.to_account_metas(None);
     env.send(&a, data, metas).unwrap();
 
-    // 2. 팀원 참여 + 입금 (중복 참여 거부)
+    // 2. Teammates join + deposit (duplicate joins rejected)
     for who in [&b, &c, &d] {
         let metas = no_free_rider::accounts::JoinProject { member: pk(&who.pubkey()), project, system_program: system_program() }.to_account_metas(None);
         env.send(who, no_free_rider::instruction::JoinProject {}.data(), metas).unwrap();
@@ -261,7 +261,7 @@ fn deposit_approve_refund_takeover_settle() {
     let metas = no_free_rider::accounts::JoinProject { member: bk, project, system_program: system_program() }.to_account_metas(None);
     expect_err(env.send(&b, no_free_rider::instruction::JoinProject {}.data(), metas), NfrError::AlreadyMember);
 
-    // 3. 멤버 확정: 팀장만
+    // 3. Lock members: leader only
     let lock = |who: &Keypair| (no_free_rider::instruction::LockMembers {}.data(), no_free_rider::accounts::LockMembers { leader: pk(&who.pubkey()), project }.to_account_metas(None));
     let (dt, mt) = lock(&b);
     expect_err(env.send(&b, dt, mt), NfrError::NotLeader);
@@ -271,7 +271,7 @@ fn deposit_approve_refund_takeover_settle() {
     assert_eq!(p.status, ProjectStatus::Agreement);
     assert_eq!(p.pool, 4 * DEPOSIT);
 
-    // 4. 태스크 4개 × 25점 (담당 A, B, C, D)
+    // 4. 4 tasks × 25 points (assigned to A, B, C, D)
     let tasks: Vec<Pk> = (0..4).map(|i| task_pda(&project, i)).collect();
     for (i, who) in [ak, bk, ck, dk].iter().enumerate() {
         let data = no_free_rider::instruction::CreateTask { assignee: *who, points: 25, content_hash: [i as u8; 32] }.data();
@@ -279,7 +279,7 @@ fn deposit_approve_refund_takeover_settle() {
         env.send(&a, data, metas).unwrap();
     }
 
-    // 5. 합의서 제안·서명 (다른 해시 거부) → 전원 서명 시 Active
+    // 5. Propose and sign the agreement (a different hash is rejected) → Active once everyone signs
     let hash = [9u8; 32];
     member_call(&mut env, &a, project, no_free_rider::instruction::ProposeAgreement { agreement_hash: hash }.data()).unwrap();
     expect_err(member_call(&mut env, &b, project, no_free_rider::instruction::SignAgreement { agreement_hash: [8; 32] }.data()), NfrError::AgreementHashMismatch);
@@ -288,12 +288,12 @@ fn deposit_approve_refund_takeover_settle() {
     }
     assert_eq!(env.project(&project).status, ProjectStatus::Active);
 
-    // 합의 후에는 금전 규칙(담당자·포인트) 변경 불가
+    // After the agreement, money rules (assignees, points) cannot change
     let data = no_free_rider::instruction::UpdateTask { assignee: ak, points: 100, content_hash: [0; 32] }.data();
     let metas = no_free_rider::accounts::UpdateTask { author: ak, project, task: tasks[1] }.to_account_metas(None);
     expect_err(env.send(&a, data, metas), NfrError::InvalidStatus);
 
-    // 6. B 제출 → 셀프 승인 거부, 중복 승인 거부, 다른 지갑으로 환급 거부 → 2/3(2명) 승인 시 B에게 1 SOL 환급
+    // 6. B submits → self-approval, double approval and refunds to another wallet rejected → at 2/3 (2 members) B is refunded 1 SOL
     submit(&mut env, &b, project, tasks[1]).unwrap();
     expect_err(review(&mut env, &b, project, tasks[1], bk, true), NfrError::SelfReview);
     review(&mut env, &a, project, tasks[1], bk, true).unwrap();
@@ -301,12 +301,12 @@ fn deposit_approve_refund_takeover_settle() {
     expect_err(review(&mut env, &c, project, tasks[1], ck, true), NfrError::AccountMismatch);
     let before = env.balance(&b.pubkey());
     review(&mut env, &c, project, tasks[1], bk, true).unwrap();
-    assert_eq!(env.balance(&b.pubkey()) - before, DEPOSIT, "25점 = 풀 4 SOL × 25%");
+    assert_eq!(env.balance(&b.pubkey()) - before, DEPOSIT, "25 points = 4 SOL pool × 25%");
     assert_eq!(env.task(&tasks[1]).status, TaskStatus::Done);
-    // 이미 완료된 태스크는 다시 승인·환급되지 않는다
+    // A completed task is never approved or refunded again
     expect_err(review(&mut env, &d, project, tasks[1], bk, true), NfrError::InvalidTaskStatus);
 
-    // A, C도 완료 (D는 아무것도 하지 않음)
+    // A and C also complete (D does nothing)
     for (who, t, k, reviewers) in [(&a, tasks[0], ak, [&b, &c]), (&c, tasks[2], ck, [&a, &b])] {
         submit(&mut env, who, project, t).unwrap();
         for r in reviewers {
@@ -314,11 +314,11 @@ fn deposit_approve_refund_takeover_settle() {
         }
     }
 
-    // 7. 마감 → 정리 기간. B가 D의 태스크를 인수하지만 끝내지 못한다
+    // 7. Deadline → cleanup. B takes over D's task but does not finish it
     let metas_err = clock_call(&mut env, &a, project, no_free_rider::instruction::EndWorkPeriod {}.data());
     expect_err(metas_err, NfrError::DeadlineNotReached);
     env.warp(1_001);
-    // 진행 중(Active) 프로젝트는 마감이 지나도 취소할 수 없다
+    // An active project cannot be cancelled even after the deadline
     expect_err(cancel(&mut env, &d, project), NfrError::NotCancellable);
     clock_call(&mut env, &a, project, no_free_rider::instruction::EndWorkPeriod {}.data()).unwrap();
     let metas = no_free_rider::accounts::TakeOverTask { member: bk, project, task: tasks[3] }.to_account_metas(None);
@@ -326,7 +326,7 @@ fn deposit_approve_refund_takeover_settle() {
     let t3 = env.task(&tasks[3]);
     assert_eq!((t3.assignee, t3.original_assignee), (bk, Some(dk)));
 
-    // 8. 정리 종료 → 정산: 남은 1 SOL을 완료자 A, B, C가 나눈다 (마지막 수령자가 나머지)
+    // 8. Cleanup ends → settlement: the remaining 1 SOL is split among completers A, B, C (the last claimant gets the remainder)
     expect_err(clock_call(&mut env, &a, project, no_free_rider::instruction::SettleProject {}.data()), NfrError::CleanupNotEnded);
     env.warp(101);
     clock_call(&mut env, &a, project, no_free_rider::instruction::SettleProject {}.data()).unwrap();
@@ -338,15 +338,15 @@ fn deposit_approve_refund_takeover_settle() {
     for (i, who) in [&a, &b, &c].into_iter().enumerate() {
         let before = env.balance(&who.pubkey());
         claim(&mut env, who, project).unwrap();
-        // 지갑 증가분 = 정산금 − 본인이 낸 tx 수수료(서명 1개 = 5000 lamports)
+        // wallet increase = settlement − the claimant's own tx fee (one signature = 5000 lamports)
         let share = env.project(&project).members[i].settlement;
         assert_eq!(env.balance(&who.pubkey()) - before, share - 5_000);
         received += share;
     }
     expect_err(claim(&mut env, &a, project), NfrError::AlreadyClaimed);
-    assert_eq!(received, DEPOSIT, "정산금 합계 = 남은 풀 (나머지 포함)");
+    assert_eq!(received, DEPOSIT, "settlement total = remaining pool (including remainder)");
 
-    // 9. 금고: 지급 총액 = 예치 총액, rent-exempt 최소액만 남는다
+    // 9. Vault: total paid = total deposited; only the rent-exempt minimum remains
     let p = env.project(&project);
     assert_eq!(p.paid_out, p.pool);
     let vault = env.svm.get_account(&addr(&project)).unwrap();

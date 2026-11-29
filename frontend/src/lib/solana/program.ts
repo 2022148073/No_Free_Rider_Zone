@@ -1,9 +1,9 @@
-// 실제 Anchor 클라이언트 (NfrzApi 구현). 소유자: C
-// - 조회: program.account.*로 읽어 types.ts 형태(bigint 금액, Unix 초, hex 해시)로 바꾼다.
-// - 변경: instruction을 만들고 → 시뮬레이션(프로그램 오류는 지갑 창 전에 잡는다) → 연결된 지갑이 서명 → 전송 → 확인.
-//   지갑 거절(UserRejected) / 실행 실패(TxFailed, 프로그램 오류는 NfrErrorName) / 확인 지연(TxTimeout, signature 포함)을 구분한다.
-//   확인 지연이면 상태를 조회해 이미 성공했는지 확인하고, 같은 트랜잭션을 다시 보내지 않는다.
-// - Program ID는 config.PROGRAM_ID 하나만 쓴다 (PDA 계산·IDL 주소·서버 확인이 같은 값을 쓴다).
+// Anchor client (NfrzApi implementation). Owner: C
+// - Reads: program.account.* converted to the types.ts shape (bigint amounts, Unix seconds, hex hashes).
+// - Writes: build the instruction → simulate (program errors are caught before the wallet prompt) → connected wallet signs → send → confirm.
+//   Distinguishes wallet rejection (UserRejected), execution failure (TxFailed, or the NfrErrorName for program errors) and slow confirmation (TxTimeout, with signature).
+//   On slow confirmation it checks whether the transaction already succeeded and never resends it.
+// - Uses config.PROGRAM_ID only (PDA derivation, IDL address and server checks all use the same value).
 
 import { AnchorProvider, BN, Program, type Idl } from "@anchor-lang/core";
 import type { AnchorWallet } from "@solana/wallet-adapter-react";
@@ -17,7 +17,7 @@ import type { NoFreeRider } from "./idl/no_free_rider";
 import { projectPda, taskPda } from "./pda";
 import type { CreateProjectInput, Hash32, MemberInfo, NfrErrorName, NfrzApi, ProjectStatus, ProjectView, TaskInput, TaskStatus, TaskView } from "./types";
 
-/** NfrzApi의 모든 메서드 이름 (stub 생성용) */
+/** Every NfrzApi method name (for building stubs) */
 export const NFRZ_API_METHODS = [
   "getProject",
   "listMyProjects",
@@ -41,7 +41,7 @@ export const NFRZ_API_METHODS = [
   "withdrawDeposit",
 ] as const satisfies readonly (keyof NfrzApi)[];
 
-/** 모든 메서드가 `message`로 실패하는 API (목업용) */
+/** API whose every method fails with `message` (placeholder) */
 export function unimplementedApi(message: string): NfrzApi {
   const fail = async (): Promise<never> => {
     throw new NfrzError("Unknown", message);
@@ -49,12 +49,12 @@ export function unimplementedApi(message: string): NfrzApi {
   return Object.fromEntries(NFRZ_API_METHODS.map((m) => [m, fail])) as unknown as NfrzApi;
 }
 
-/** IDL의 주소를 config.PROGRAM_ID로 맞춘다 (배포 후 NEXT_PUBLIC_PROGRAM_ID만 바꾸면 된다) */
+/** Sets the IDL address to config.PROGRAM_ID (after a deploy, only NEXT_PUBLIC_PROGRAM_ID needs to change) */
 export const IDL = { ...(idlJson as object), address: PROGRAM_ID } as unknown as NoFreeRider;
 
 const ERROR_NAMES = new Map<number, NfrErrorName>((idlJson as { errors: { code: number; name: NfrErrorName }[] }).errors.map((e) => [e.code, e.name]));
 
-/** 조회 전용 지갑 (서명하면 오류) */
+/** Read-only wallet (signing throws) */
 const READ_ONLY_WALLET = {
   publicKey: PublicKey.default,
   signTransaction: async () => {
@@ -69,7 +69,7 @@ export function makeProgram(connection: Connection, wallet: AnchorWallet | null)
   return new Program<NoFreeRider>(IDL as unknown as Idl as NoFreeRider, new AnchorProvider(connection, wallet ?? READ_ONLY_WALLET, { commitment: "confirmed" }));
 }
 
-// ---------- 변환 ----------
+// ---------- Conversion ----------
 
 const pk = (s: string) => new PublicKey(s);
 const big = (v: { toString(): string }) => BigInt(v.toString());
@@ -82,7 +82,7 @@ const variant = <T extends string>(o: object) => {
   return (k.charAt(0).toUpperCase() + k.slice(1)) as T;
 };
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- Anchor가 디코딩한 계정 객체 */
+/* eslint-disable @typescript-eslint/no-explicit-any -- account objects decoded by Anchor */
 export function toProjectView(address: string, a: any): ProjectView {
   return {
     address,
@@ -146,7 +146,7 @@ export function toTaskView(address: string, a: any): TaskView {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-// ---------- instruction 만들기 (네트워크 없이, 테스트 가능) ----------
+// ---------- Instruction builders (no network, testable) ----------
 
 type P = Program<NoFreeRider>;
 const system = SystemProgram.programId;
@@ -159,7 +159,7 @@ export const build = {
       .instruction(),
   joinProject: (p: P, member: PublicKey, project: PublicKey) => p.methods.joinProject().accountsPartial({ member, project, systemProgram: system }).instruction(),
   lockMembers: (p: P, leader: PublicKey, project: PublicKey) => p.methods.lockMembers().accountsPartial({ leader, project }).instruction(),
-  /** index = 프로젝트의 현재 task_count (새 Task PDA seed) */
+  /** index = the project's current task_count (seed of the new Task PDA) */
   createTask: (p: P, author: PublicKey, project: PublicKey, index: number, t: TaskInput) =>
     p.methods
       .createTask(pk(t.assignee), t.points, hashToBytes(t.contentHash))
@@ -185,9 +185,9 @@ export const build = {
   withdrawDeposit: (p: P, member: PublicKey, project: PublicKey) => p.methods.withdrawDeposit().accountsPartial({ member, project }).instruction(),
 };
 
-// ---------- 전송 ----------
+// ---------- Sending ----------
 
-/** 시뮬레이션·실행 오류 → NfrzError (프로그램 오류는 NfrError 이름) */
+/** Simulation or execution error → NfrzError (program errors use the NfrError name) */
 export function programError(err: unknown, logs: string[] | null | undefined, signature?: string): NfrzError {
   const custom = (err as { InstructionError?: [number, { Custom?: number } | string] } | null)?.InstructionError?.[1];
   const code = typeof custom === "object" && custom ? custom.Custom : undefined;
@@ -207,11 +207,11 @@ async function send(connection: Connection, wallet: AnchorWallet | null, ixs: Tr
   const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
   const tx = new Transaction({ feePayer: wallet.publicKey, blockhash, lastValidBlockHeight }).add(...ixs);
 
-  // 1) 시뮬레이션: 상태·권한 오류를 지갑 창을 띄우기 전에 알려 준다
+  // 1) Simulate: report state and permission errors before opening the wallet prompt
   const sim = await connection.simulateTransaction(tx);
   if (sim.value.err) throw programError(sim.value.err, sim.value.logs);
 
-  // 2) 지갑 서명 (개인 키는 지갑에만 있다)
+  // 2) Wallet signature (the private key never leaves the wallet)
   let signed: Transaction;
   try {
     signed = await wallet.signTransaction(tx);
@@ -219,7 +219,7 @@ async function send(connection: Connection, wallet: AnchorWallet | null, ixs: Tr
     throw new NfrzError(isRejection(e) ? "UserRejected" : "Unknown", isRejection(e) ? undefined : `Wallet error: ${(e as Error)?.message ?? e}`);
   }
 
-  // 3) 전송 (시뮬레이션을 했으므로 preflight 생략) → 4) 확인
+  // 3) Send (preflight skipped because we simulated) → 4) confirm
   const signature = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: true, maxRetries: 5 });
   try {
     const res = await connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
@@ -227,7 +227,7 @@ async function send(connection: Connection, wallet: AnchorWallet | null, ixs: Tr
     return signature;
   } catch (e) {
     if (e instanceof NfrzError) throw e;
-    // 확인 지연·blockhash 만료: 실제로 처리됐는지 한 번 더 본다. 다시 보내지 않는다
+    // Slow confirmation or expired blockhash: check once more whether it landed. Never resend
     const st = (await connection.getSignatureStatus(signature, { searchTransactionHistory: true }).catch(() => null))?.value;
     if (st?.err) throw programError(st.err, null, signature);
     if (st?.confirmationStatus === "confirmed" || st?.confirmationStatus === "finalized") return signature;

@@ -1,4 +1,4 @@
-// 화면은 목업 상태를 이 파일(`@/lib/app`)에서만 import 한다. 소유자: C
+// Screens import app state only from this file (`@/lib/app`). Owner: C
 export * from "./format";
 export * from "./routes";
 export * from "./rules";

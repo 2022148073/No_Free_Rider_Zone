@@ -1,25 +1,25 @@
--- No Free Rider Zone 오프체인 DB (Supabase PostgreSQL). 소유자: C
--- 적용: Supabase 대시보드 → SQL Editor에 이 파일 전체를 붙여 넣고 Run. 여러 번 실행해도 된다 (IF NOT EXISTS).
+-- No Free Rider Zone off-chain database (Supabase PostgreSQL). Owner: C
+-- Apply: Supabase dashboard → SQL Editor, paste this whole file and Run. Safe to run more than once (IF NOT EXISTS).
 --
--- 원칙
--- 1. 금전·상태 데이터(보증금, 프로젝트 상태, 포인트, 담당자, 서명, 승인, 환급, 정산)는 온체인이 원본이다. 여기에 저장하거나 계산하지 않는다.
---    (예외: ai_drafts.tasks와 agreements.content는 "제안/스냅샷"이다. 합의서 해시 계산용이며 상태의 근거로 쓰지 않는다.)
--- 2. 오프체인 레코드는 Project PDA / Task PDA로 온체인과 연결한다. 트랜잭션 전에는 PDA·index가 비어 있을 수 있다.
--- 3. 해시를 온체인에 올리는 레코드는 sync_status로 상태를 관리한다.
---      draft     : DB에만 있다 (트랜잭션 전). 수정 가능
---      pending   : 트랜잭션을 보냈다 (tx_signature). 확인 전. 수정 불가
---      confirmed : 온체인에서 해시를 확인했다. 수정 불가 (트리거로 막는다)
---      failed    : 트랜잭션 실패. 다시 수정·재시도 가능
--- 4. 서버(Next.js Route Handler)만 DATABASE_URL로 접근한다. 모든 테이블에 RLS를 켜고 정책을 두지 않아
---    Supabase anon/authenticated 키로는 아무것도 읽고 쓸 수 없다.
+-- Principles
+-- 1. Money and state (deposits, project status, points, assignees, signatures, approvals, refunds, settlement) live on-chain. Never stored or computed here.
+--    (Exceptions: ai_drafts.tasks and agreements.content are proposals/snapshots used for the agreement hash, never as the source of state.)
+-- 2. Off-chain records link to the chain by Project PDA / Task PDA. PDA and index may be empty before the transaction.
+-- 3. Records whose hash goes on-chain track their state with sync_status:
+--      draft     : DB only (before the transaction). Editable
+--      pending   : transaction sent (tx_signature), not confirmed yet. Not editable
+--      confirmed : hash verified on-chain. Not editable (blocked by a trigger)
+--      failed    : transaction failed. Can be edited and retried
+-- 4. Only the server (Next.js Route Handlers) connects, with DATABASE_URL. RLS is enabled on every table with no policies,
+--    so the Supabase anon/authenticated keys cannot read or write anything.
 
--- gen_random_uuid()는 PostgreSQL 13+ 기본 함수 (확장 불필요)
+-- gen_random_uuid() is built into PostgreSQL 13+ (no extension needed)
 
 do $$ begin
   create type sync_status as enum ('draft', 'pending', 'confirmed', 'failed');
 exception when duplicate_object then null; end $$;
 
--- 지갑별 사용자 (표시 이름)
+-- Users per wallet (display name)
 create table if not exists users (
   wallet        text primary key check (wallet ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'),
   display_name  text not null check (char_length(display_name) between 1 and 20),
@@ -27,22 +27,22 @@ create table if not exists users (
   updated_at    timestamptz not null default now()
 );
 
--- 지갑 서명 로그인용 일회용 nonce
+-- One-time nonces for wallet sign-in
 create table if not exists auth_nonces (
   nonce       text primary key,
   wallet      text not null,
-  message     text not null,          -- 서버가 만든 서명 대상 문장 (클라이언트가 바꿀 수 없다)
+  message     text not null,          -- message to sign, built by the server (the client cannot change it)
   expires_at  timestamptz not null,
   used_at     timestamptz,
   created_at  timestamptz not null default now()
 );
 create index if not exists auth_nonces_expires_idx on auth_nonces (expires_at);
 
--- 프로젝트 (이름·설명 = meta_hash의 원문)
+-- Projects (name and description = the input of meta_hash)
 create table if not exists projects (
   id                 uuid primary key default gen_random_uuid(),
   leader_wallet      text not null references users (wallet),
-  onchain_project_id numeric(20, 0) not null,   -- create_project의 project_id (u64). PDA 시드
+  onchain_project_id numeric(20, 0) not null,   -- create_project project_id (u64). PDA seed
   project_pda        text not null unique,      -- ["project", leader, project_id]
   name               text not null check (char_length(name) between 1 and 100),
   description        text not null default '' check (char_length(description) <= 2000),
@@ -55,7 +55,7 @@ create table if not exists projects (
   unique (leader_wallet, onchain_project_id)
 );
 
--- 오프체인 데이터 접근 목록 (초대 링크로 들어온 사람). 입금·온체인 멤버 여부와는 별개다.
+-- Off-chain access list (people who joined by invite). Separate from deposits and on-chain membership.
 create table if not exists project_members (
   project_id   uuid not null references projects (id) on delete cascade,
   wallet       text not null references users (wallet),
@@ -78,7 +78,7 @@ create table if not exists invites (
   check (uses <= max_uses)
 );
 
--- 프로젝트별 팀원 작업 성향 (S6)
+-- Each member's working style per project (S6)
 create table if not exists working_styles (
   project_id  uuid not null,
   wallet      text not null,
@@ -93,23 +93,23 @@ create table if not exists working_styles (
   foreign key (project_id, wallet) references project_members (project_id, wallet) on delete cascade
 );
 
--- 태스크 오프체인 내용 (content_hash의 원문). 담당자·포인트·상태는 온체인 Task 계정이 원본이라 두지 않는다.
--- 확정(confirmed)된 내용은 바꾸지 않고, 합의 단계의 update_task는 pending_* 에 새 내용을 두었다가 확인되면 올린다.
+-- Off-chain task content (the input of content_hash). Assignee, points and status live in the on-chain Task account, not here.
+-- Confirmed content never changes; an update_task in the agreement stage keeps the new content in pending_* until it is confirmed.
 create table if not exists tasks (
-  id              uuid primary key,             -- 클라이언트가 만든 uuid (재시도 시 같은 id로 멱등)
+  id              uuid primary key,             -- uuid created by the client (retries with the same id are idempotent)
   project_id      uuid not null references projects (id) on delete cascade,
-  task_index      int,                          -- 온체인 index (create_task 후)
+  task_index      int,                          -- on-chain index (after create_task)
   task_pda        text unique,                  -- ["task", project, index]
   title           text not null check (char_length(title) between 1 and 120),
   description     text not null default '' check (char_length(description) <= 2000),
   criteria        jsonb not null default '[]',
   due             date not null,
   content_hash    text not null check (content_hash ~ '^[0-9a-f]{64}$'),
-  hours           numeric(6, 1),                -- 예상 작업 시간 (해시 밖)
-  why             text,                         -- AI 배정 이유 (해시 밖)
-  pending_content jsonb,                        -- 확정 후 수정안 {title, description, criteria, due}
+  hours           numeric(6, 1),                -- estimated hours (not hashed)
+  why             text,                         -- AI assignment reason (not hashed)
+  pending_content jsonb,                        -- revision after confirmation {title, description, criteria, due}
   pending_hash    text check (pending_hash ~ '^[0-9a-f]{64}$'),
-  pending_tx      text,                         -- 수정안을 올린 update_task 트랜잭션
+  pending_tx      text,                         -- update_task transaction that pushed the revision
   sync_status     sync_status not null default 'draft',
   tx_signature    text,
   confirmed_at    timestamptz,
@@ -119,10 +119,10 @@ create table if not exists tasks (
   unique (project_id, task_index)
 );
 create index if not exists tasks_project_idx on tasks (project_id);
--- 담당자가 작업을 시작했다는 표시 (온체인에는 Todo 하나뿐이라 팀원 화면 동기화용. 금전과 무관)
+-- Marks that the assignee started work (the chain only has Todo; used to sync teammates' screens. Not money-related)
 alter table tasks add column if not exists started_at timestamptz;
 
--- AI 초안 (제안일 뿐이다. 적용해도 온체인 등록·합의를 대신하지 않는다)
+-- AI drafts (proposals only. Applying one never replaces on-chain registration or the team's agreement)
 create table if not exists ai_drafts (
   id                 uuid primary key default gen_random_uuid(),
   project_id         uuid not null references projects (id) on delete cascade,
@@ -130,8 +130,8 @@ create table if not exists ai_drafts (
   brief              text not null check (char_length(brief) <= 10000),
   task_count         int not null check (task_count between 1 and 32),
   approach           text not null check (approach in ('even', 'strengths')),
-  tasks              jsonb not null,            -- 제안 태스크 [{id,title,...,assignee,points,why}]
-  model              text,                      -- 생성한 모델 (수동 편집 후에도 유지)
+  tasks              jsonb not null,            -- proposed tasks [{id,title,...,assignee,points,why}]
+  model              text,                      -- model that generated it (kept after manual edits)
   edited             boolean not null default false,
   regenerations_left int not null default 2,
   status             text not null default 'draft' check (status in ('draft', 'applied', 'discarded')),
@@ -140,7 +140,7 @@ create table if not exists ai_drafts (
 );
 create index if not exists ai_drafts_project_idx on ai_drafts (project_id, created_at desc);
 
--- 팀 합의서 오프체인 상세 (agreement_hash의 원문). 제안할 때마다 버전이 하나 늘어난다.
+-- Off-chain agreement details (the input of agreement_hash). Each proposal adds a version.
 create table if not exists agreements (
   project_id      uuid not null references projects (id) on delete cascade,
   version         int not null,
@@ -163,7 +163,7 @@ create table if not exists change_requests (
   created_at         timestamptz not null default now()
 );
 
--- 제출 증빙 (submission_hash의 원문). 재제출하면 행이 하나 더 생긴다.
+-- Submission evidence (the input of submission_hash). Resubmitting adds a row.
 create table if not exists submissions (
   id               uuid primary key default gen_random_uuid(),
   task_id          uuid not null references tasks (id) on delete cascade,
@@ -180,7 +180,7 @@ create table if not exists submissions (
 );
 create index if not exists submissions_task_idx on submissions (task_id, created_at desc);
 
--- 제출 첨부 파일 (최대 5MB, 제출 하나에 하나). 원본 바이트는 DB에, 받는 것은 프로젝트 멤버만
+-- Submission attachments (up to 5 MB, one per submission). Bytes stored in the DB; only project members can download
 create table if not exists submission_files (
   submission_id  uuid primary key references submissions (id) on delete cascade,
   file_name      text not null check (char_length(file_name) between 1 and 200),
@@ -191,7 +191,7 @@ create table if not exists submission_files (
   created_at     timestamptz not null default now()
 );
 
--- 검토 사유 (승인/반려 투표 자체는 온체인 review_task). 제출 하나에 검토자당 한 번.
+-- Review reasons (the approve/reject vote itself is the on-chain review_task). One per reviewer per submission.
 create table if not exists reviews (
   id             uuid primary key default gen_random_uuid(),
   submission_id  uuid not null references submissions (id) on delete cascade,
@@ -216,17 +216,17 @@ create table if not exists notifications (
 );
 create index if not exists notifications_recipient_idx on notifications (recipient, created_at desc);
 
--- 확정(confirmed)된 해시 원문은 바꾸지 못하게 막는다 (API 버그가 있어도 DB에서 거부)
+-- Confirmed hash inputs can never change (rejected by the DB even if the API has a bug)
 create or replace function nfrz_lock_confirmed() returns trigger language plpgsql as $$
 begin
   if old.sync_status = 'confirmed' then
-    -- 테이블마다 컬럼이 달라 조건을 IF로 나눈다 (한 식에 섞으면 없는 컬럼 참조로 실패)
+    -- Conditions are split with IF per table because columns differ (mixing them in one expression fails on missing columns)
     if tg_table_name = 'projects' then
       if (new.name, new.description, new.meta_hash) is distinct from (old.name, old.description, old.meta_hash) then
         raise exception 'confirmed project meta is immutable';
       end if;
     elsif tg_table_name = 'tasks' then
-      -- 확인된 수정안(pending_*)을 올리는 경우(new.content_hash = old.pending_hash)만 허용
+      -- Only allowed when promoting the confirmed revision (pending_*) (new.content_hash = old.pending_hash)
       if (new.title, new.description, new.criteria, new.due, new.content_hash) is distinct from (old.title, old.description, old.criteria, old.due, old.content_hash)
          and new.content_hash is distinct from old.pending_hash then
         raise exception 'confirmed task content is immutable';
@@ -256,7 +256,7 @@ begin
   end loop;
 end $$;
 
--- RLS: 정책 없이 켜서 Supabase 공개 API(anon key)로는 접근할 수 없게 한다. 서버는 테이블 소유 역할로 접속한다.
+-- RLS enabled with no policies so the public Supabase API (anon key) cannot access anything. The server connects as the table owner role.
 alter table users enable row level security;
 alter table auth_nonces enable row level security;
 alter table projects enable row level security;

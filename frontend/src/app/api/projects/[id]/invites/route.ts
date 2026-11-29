@@ -1,4 +1,4 @@
-// POST /api/projects/:id/invites {maxUses, ttlHours} → 초대 링크 코드 (팀장만). 소유자: C
+// POST /api/projects/:id/invites {maxUses, ttlHours} → invite link code (leader only). Owner: C
 import { handle, int, json, readJson, requireDb, requireSession, uuid } from "@/server/http";
 import { createInvite } from "@/server/repo";
 

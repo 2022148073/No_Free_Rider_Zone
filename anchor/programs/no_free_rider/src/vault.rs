@@ -1,4 +1,4 @@
-// 보증금 입금·지급. Project 계정에서 lamports가 나가는 경로는 pay_out 하나뿐이다 (ARCHITECTURE.md 보안 모델).
+// Deposits and payouts. pay_out is the only path for lamports to leave a Project account (ARCHITECTURE.md security model).
 
 use anchor_lang::prelude::*;
 use anchor_lang::system_program::{transfer, Transfer};
@@ -6,7 +6,7 @@ use anchor_lang::system_program::{transfer, Transfer};
 use crate::errors::NfrError;
 use crate::state::Project;
 
-/// `from` 지갑 → `project` 금고로 입금 (System Program transfer CPI)
+/// Deposit from the `from` wallet into the `project` vault (System Program transfer CPI)
 pub(crate) fn collect_deposit<'info>(
     from: &Signer<'info>,
     project: &Account<'info, Project>,
@@ -22,9 +22,9 @@ pub(crate) fn collect_deposit<'info>(
     )
 }
 
-/// `project` 금고 → `to`로 지급. 프로그램 소유 계정이라 lamports를 직접 옮긴다.
-/// - 누적 지급액(paid_out)이 확정 풀(pool)을 넘지 않는다
-/// - 지급 후에도 금고는 rent-exempt 최소액 이상을 유지한다
+/// Pays from the `project` vault to `to`. The account is program-owned, so lamports move directly.
+/// - Total paid out (paid_out) never exceeds the locked pool
+/// - The vault stays at or above the rent-exempt minimum after paying
 pub(crate) fn pay_out<'info>(project: &mut Account<'info, Project>, to: &AccountInfo<'info>, lamports: u64) -> Result<()> {
     if lamports == 0 {
         return Ok(());

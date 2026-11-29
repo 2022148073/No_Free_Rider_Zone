@@ -1,4 +1,4 @@
-// 온체인 + 오프체인 → 화면 데이터 변환 최소 검증. 소유자: C
+// Minimal checks of the on-chain + off-chain → screen data conversion. Owner: C
 import { describe, expect, it } from "vitest";
 
 import type { ProjectDetailDto } from "../backend/types";
@@ -101,15 +101,15 @@ const task = (index: number, assignee: string, points: number, over: Partial<Tas
 });
 
 describe("mergeServerProject", () => {
-  it("온체인 계정이 없으면 미확정(chain null)이고 입금·상태를 지어내지 않는다", () => {
+  it("without an on-chain account the project is unconfirmed (chain null) and deposits/status are not invented", () => {
     const p = mergeServerProject(undefined, detail, null);
     expect(p.chain).toBeNull();
     expect(p.members.every((m) => !m.paid)).toBe(true);
     expect(p.depositUnits).toBe(0);
-    expect(mergeServerProject(undefined, detail, undefined).chain).toBeUndefined(); // 조회 전 = 로딩
+    expect(mergeServerProject(undefined, detail, undefined).chain).toBeUndefined(); // not read yet = loading
   });
 
-  it("모집 중: 온체인 입금자만 paid, 초대만 수락한 사람은 미입금, 시각은 초→ms", () => {
+  it("recruiting: only on-chain depositors are paid, invite-only members are unpaid, seconds → ms", () => {
     const p = mergeServerProject(undefined, detail, view({ members: [member(A, SOL), member(B, SOL)] }));
     expect(p.status).toBe("recruiting");
     expect(p.members.map((m) => [m.name, m.paid])).toEqual([
@@ -121,7 +121,7 @@ describe("mergeServerProject", () => {
     expect(p.depositUnits).toBe(1_000_000_000);
   });
 
-  it("진행 중: 담당자·포인트·승인(비트마스크)은 온체인, 제목은 DB (Task PDA로 연결)", () => {
+  it("active: assignee, points and approvals (bitmask) from chain, title from DB (linked by Task PDA)", () => {
     const v = view({ status: "Active", pool: 3n * SOL, members: [member(A, SOL), member(B, SOL), member(C, SOL)] });
     const p = mergeServerProject(undefined, detail, v, [task(0, B, 60, { status: "InReview", approvals: 0b001, submittedAt: 1_800_200_000 }), task(1, C, 40)]);
     const [t0, t1] = p.tasks;
@@ -131,14 +131,14 @@ describe("mergeServerProject", () => {
     expect(taskValues(p)[t0.id]).toBe(Number((3n * SOL * 60n) / 100n));
   });
 
-  it("담당자가 Start한 태스크(DB started_at)는 다른 팀원 화면에서도 진행 중", () => {
+  it("a task the assignee started (DB started_at) shows as in progress for teammates too", () => {
     const v = view({ status: "Active", pool: 2n * SOL, members: [member(A, SOL), member(B, SOL)] });
     const started = { ...detail, tasks: [{ ...detail.tasks[0], startedAt: "2026-11-29T05:00:00Z" }] };
     expect(mergeServerProject(undefined, detail, v, [task(0, B, 100)]).tasks[0].status).toBe("ready");
     expect(mergeServerProject(undefined, started, v, [task(0, B, 100)]).tasks[0].status).toBe("progress");
   });
 
-  it("정산: 환급은 Task.refunded, 정산금은 수령 기록(settlement) 기준", () => {
+  it("settlement: refunds from Task.refunded, settlement from the claim record", () => {
     const v = view({
       status: "Settled",
       pool: 3n * SOL,
@@ -159,7 +159,7 @@ describe("mergeServerProject", () => {
     const r = settlementResults(mergeServerProject(undefined, detail, v, tasks));
     expect(r.map((x) => [x.refund, x.redistributed, x.final])).toEqual([
       [900_000_000, 500_000_000, 1_400_000_000],
-      [1_200_000_000, 500_000_000, 1_700_000_000], // 미수령: 예상 몫 floor(1 SOL / 2)
+      [1_200_000_000, 500_000_000, 1_700_000_000], // not claimed yet: expected share floor(1 SOL / 2)
       [0, 0, 0],
     ]);
   });

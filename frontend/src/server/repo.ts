@@ -1,8 +1,8 @@
-// 오프체인 데이터 저장소 + 접근 제어. Route Handler가 세션 지갑(actor)과 함께 호출한다. 소유자: C
-// - 권한: 프로젝트 데이터는 project_members(초대 링크로 들어온 사람)만 읽고 쓴다. 팀장 전용 동작은 role = leader.
-// - 해시(meta/content/submission/agreement)는 항상 서버가 lib/solana/hash.ts로 다시 계산한다. 클라이언트가 보낸 해시는 받지 않는다.
-// - draft/failed만 수정할 수 있다. pending·confirmed는 수정 불가 (confirmed는 DB 트리거로도 막는다).
-// - 온체인 값(보증금·상태·포인트·담당자·서명·승인·환급·정산)은 저장하거나 계산하지 않는다.
+// Off-chain data repository + access control. Route Handlers call it with the session wallet (actor). Owner: C
+// - Access: project data is read and written only by project_members (people who joined by invite). Leader-only actions require role = leader.
+// - Hashes (meta/content/submission/agreement) are always recomputed on the server with lib/solana/hash.ts. Client-sent hashes are never accepted.
+// - Only draft/failed records can be edited. pending and confirmed cannot (confirmed is also blocked by a DB trigger).
+// - On-chain values (deposits, status, points, assignees, signatures, approvals, refunds, settlement) are never stored or computed here.
 import { randomBytes } from "node:crypto";
 
 import { PublicKey } from "@solana/web3.js";
@@ -37,7 +37,7 @@ const db = () => getDb();
 const sync = (r: Row): SyncDto => ({ status: r.sync_status as SyncStatus, txSignature: (r.tx_signature as string) ?? null });
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 
-// ---------- 사용자 ----------
+// ---------- Users ----------
 
 export async function getProfile(wallet: string): Promise<ProfileDto | null> {
   const rows = await db().query("select wallet, display_name from users where wallet = $1", [wallet]);
@@ -57,7 +57,7 @@ async function requireProfile(wallet: string) {
   if (!(await getProfile(wallet))) throw badRequest("Set your display name first.");
 }
 
-// ---------- 권한 ----------
+// ---------- Access ----------
 
 export async function memberRole(projectId: string, wallet: string): Promise<"leader" | "member" | null> {
   const rows = await db().query("select role from project_members where project_id = $1 and wallet = $2", [projectId, wallet]);
@@ -74,10 +74,10 @@ export async function requireLeader(projectId: string, wallet: string) {
   if ((await requireMember(projectId, wallet)) !== "leader") throw forbidden("Only the project leader can do this.");
 }
 
-// ---------- 프로젝트 ----------
+// ---------- Projects ----------
 
 function randomU64(): bigint {
-  return randomBytes(8).readBigUInt64LE() & ((1n << 63n) - 1n); // JS·DB 모두 안전하게 63비트
+  return randomBytes(8).readBigUInt64LE() & ((1n << 63n) - 1n); // 63 bits, safe in both JS and the DB
 }
 
 async function membersOf(projectId: string): Promise<MemberDto[]> {
@@ -105,7 +105,7 @@ function toProject(r: Row, members: MemberDto[], me: string): ProjectDto {
   };
 }
 
-/** 프로젝트 초안 생성. create_project에 쓸 project_id·PDA·meta_hash를 서버가 정한다 */
+/** Creates a project draft. The server picks project_id, the PDA and meta_hash for create_project */
 export async function createProject(actor: string, input: { name: string; description: string }): Promise<ProjectDto> {
   await requireProfile(actor);
   const onchainId = randomU64();
@@ -134,7 +134,7 @@ async function projectRow(projectId: string): Promise<Row> {
   return rows[0];
 }
 
-/** 팀장만, 온체인 등록 전(draft/failed)에만 이름·설명을 바꾼다 */
+/** Leader only, and only before it is on-chain (draft/failed): change name and description */
 export async function updateProjectMeta(actor: string, projectId: string, input: { name: string; description: string }) {
   await requireLeader(projectId, actor);
   const metaHash = await projectMetaHash(input);
@@ -183,7 +183,7 @@ export async function getProjectDetail(actor: string, projectId: string): Promis
   };
 }
 
-// ---------- 초대 ----------
+// ---------- Invites ----------
 
 export async function createInvite(actor: string, projectId: string, maxUses: number, ttlHours: number): Promise<InviteDto> {
   await requireLeader(projectId, actor);
@@ -217,13 +217,13 @@ export async function previewInvite(actor: string, code: string): Promise<Invite
   };
 }
 
-/** 초대 수락 → 오프체인 접근 목록에 추가. 온체인 참여(join_project 입금)는 별도 트랜잭션이다 */
+/** Accept an invite → added to the off-chain access list. Joining on-chain (join_project deposit) is a separate transaction */
 export async function acceptInvite(actor: string, code: string): Promise<{ projectId: string }> {
   await requireProfile(actor);
   const inv = await validInvite(code);
   const projectId = inv.project_id as string;
   if (await memberRole(projectId, actor)) return { projectId };
-  // 사용 횟수를 원자적으로 늘린다 (동시에 수락해도 max_uses를 넘지 않는다)
+  // Increment the use count atomically (concurrent accepts never exceed max_uses)
   const used = await db().query(
     "update invites set uses = uses + 1 where code = $1 and revoked_at is null and expires_at > now() and uses < max_uses returning project_id",
     [code],
@@ -235,7 +235,7 @@ export async function acceptInvite(actor: string, code: string): Promise<{ proje
   return { projectId };
 }
 
-// ---------- 업무 성향 ----------
+// ---------- Working styles ----------
 
 function toStyle(r: Row): WorkingStyleDto {
   return {
@@ -248,7 +248,7 @@ function toStyle(r: Row): WorkingStyleDto {
   };
 }
 
-/** 본인 것만 저장한다 */
+/** Saves only one's own */
 export async function saveWorkingStyle(actor: string, projectId: string, s: WorkingStyleDto) {
   await requireMember(projectId, actor);
   await db().query(
@@ -260,7 +260,7 @@ export async function saveWorkingStyle(actor: string, projectId: string, s: Work
   );
 }
 
-// ---------- 태스크 내용 ----------
+// ---------- Task content ----------
 
 function toTask(r: Row): TaskContentDto {
   return {
@@ -289,10 +289,10 @@ async function taskRow(projectId: string, taskId: string): Promise<Row> {
 }
 
 /**
- * 태스크 내용 저장 (멱등: 같은 id로 다시 보내면 갱신).
- * - draft/failed: 내용을 바로 바꾼다.
- * - confirmed: 원래 내용은 두고 pending_*에 수정안을 둔다 (update_task 확인 후 올린다).
- * - pending: 트랜잭션 결과를 기다리는 중이라 거부.
+ * Saves task content (idempotent: sending the same id again updates it).
+ * - draft/failed: content changes directly.
+ * - confirmed: the original stays; the revision goes to pending_* (promoted after update_task is confirmed).
+ * - pending: rejected while waiting for the transaction result.
  */
 export async function saveTaskContent(
   actor: string,
@@ -332,24 +332,24 @@ export async function saveTaskContent(
   return toTask(rows[0]);
 }
 
-/** "Start task" 표시 (처음 한 번만 기록). 담당자 확인은 라우트가 온체인 Task로 한다 */
+/** "Start task" marker (recorded once). The route checks the assignee against the on-chain Task */
 export async function markTaskStarted(actor: string, projectId: string, taskId: string) {
   await requireMember(projectId, actor);
   await taskRow(projectId, taskId);
   await db().query("update tasks set started_at = coalesce(started_at, now()) where id = $1 and project_id = $2", [taskId, projectId]);
 }
 
-/** 온체인에 올리기 전(draft/failed) 태스크만 지운다 */
+/** Deletes only tasks not on-chain yet (draft/failed) */
 export async function deleteTask(actor: string, projectId: string, taskId: string) {
   await requireMember(projectId, actor);
   const rows = await db().query("delete from tasks where id = $1 and project_id = $2 and sync_status in ('draft', 'failed') returning id", [taskId, projectId]);
   if (!rows[0]) {
-    await taskRow(projectId, taskId); // 없으면 404
+    await taskRow(projectId, taskId); // 404 if missing
     throw conflict("This task is on-chain. Remove it with remove_task first.");
   }
 }
 
-// ---------- AI 초안 ----------
+// ---------- AI drafts ----------
 
 function toDraft(r: Row): DraftDto {
   return {
@@ -366,7 +366,7 @@ function toDraft(r: Row): DraftDto {
   };
 }
 
-/** 초안 저장. 제안 담당자는 프로젝트 멤버여야 하고 포인트는 1~100 정수, 합 100 */
+/** Saves a draft. Proposed assignees must be project members; points are integers 1–100 totaling 100 */
 export async function saveDraft(
   actor: string,
   projectId: string,
@@ -401,7 +401,7 @@ export async function closeDraft(actor: string, projectId: string, draftId: stri
   await db().query("update ai_drafts set status = $3, updated_at = now() where id = $1 and project_id = $2 and status = 'draft'", [draftId, projectId, status]);
 }
 
-// ---------- 합의서 ----------
+// ---------- Agreements ----------
 
 function toAgreement(r: Row): AgreementDto {
   return {
@@ -414,21 +414,21 @@ function toAgreement(r: Row): AgreementDto {
   };
 }
 
-/** 합의서 계산에 쓰는 온체인 스냅샷 (라우트가 RPC로 읽어 넘긴다) */
+/** On-chain snapshot used to compute the agreement (the route reads it from the RPC) */
 export interface ChainAgreementSnapshot {
   project: string;
   depositLamports: bigint;
   teamSize: number;
   deadline: number;
   cleanupPeriod: number;
-  /** 이 제안이 확정되면 될 온체인 agreement_version (= 현재 + 1) */
+  /** on-chain agreement_version once this proposal is confirmed (= current + 1) */
   onchainVersion: number;
   tasks: { address: string; index: number; assignee: string; points: number; contentHash: string }[];
 }
 
 /**
- * 합의서 새 버전 저장. agreement_hash는 실제 온체인 태스크(담당자·포인트·contentHash)와 프로젝트 값으로
- * hash.ts(agreementHashFromChain)로 계산한다. 클라이언트가 보낸 금전 값은 쓰지 않는다.
+ * Saves a new agreement version. agreement_hash is computed with hash.ts (agreementHashFromChain) from the actual on-chain tasks
+ * (assignee, points, contentHash) and project values. Money values sent by the client are never used.
  */
 export async function createAgreementVersion(actor: string, projectId: string, snap: ChainAgreementSnapshot, terms: string[]): Promise<AgreementDto> {
   await requireMember(projectId, actor);
@@ -459,12 +459,12 @@ export async function projectPdaOf(projectId: string): Promise<string> {
   return (await projectRow(projectId)).project_pda as string;
 }
 
-/** remove_task가 확인된 태스크의 DB 행 삭제 (확정 행도 지운다: 온체인 계정이 닫혔으므로) */
+/** Deletes the DB row of a task whose remove_task was confirmed (even confirmed rows, since the on-chain account is closed) */
 export async function deleteRemovedTask(taskId: string) {
   await db().query("delete from tasks where id = $1", [taskId]);
 }
 
-/** 같은 트랜잭션 서명이 다른 레코드에 이미 쓰였는지 (이전·다른 프로젝트 트랜잭션 재사용 방지) */
+/** Whether this transaction signature is already used by another record (prevents reusing earlier or other projects' transactions) */
 export async function txUsedElsewhere(signature: string, table: string, id: string): Promise<boolean> {
   const rows = await db().query(
     `select 1 from (
@@ -487,7 +487,7 @@ export async function addChangeRequest(actor: string, projectId: string, note: s
   for (const m of await membersOf(projectId)) if (m.wallet !== actor) await notify(m.wallet, projectId, "change_requested", { author: actor });
 }
 
-// ---------- 제출·검토 ----------
+// ---------- Submissions and reviews ----------
 
 function toSubmission(r: Row, reviews: Row[]): SubmissionDto {
   return {
@@ -514,8 +514,8 @@ function toSubmission(r: Row, reviews: Row[]): SubmissionDto {
 }
 
 /**
- * 제출 증빙 저장 (submit_task 전). 담당자 여부는 온체인 Task가 원본이라 여기서 판단하지 않고,
- * submit_task 트랜잭션(담당자 서명 필요)과 /api/sync confirm의 해시 확인으로 확정한다.
+ * Saves submission evidence (before submit_task). Whether the actor is the assignee is decided on-chain, not here:
+ * the submit_task transaction (assignee must sign) and the /api/sync confirm hash check settle it.
  */
 export async function createSubmission(
   actor: string,
@@ -534,7 +534,7 @@ export async function createSubmission(
   return toSubmission(rows[0], []);
 }
 
-// ---------- 제출 첨부 파일 ----------
+// ---------- Submission attachments ----------
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -547,7 +547,7 @@ async function submissionOf(projectId: string, taskId: string, submissionId: str
   return rows[0];
 }
 
-/** 첨부 파일 저장 (제출자 본인, 제출 하나에 한 번, 파일 이름은 제출 기록과 같아야 한다) */
+/** Saves an attachment (the submitter only, once per submission, file name must match the submission record) */
 export async function saveSubmissionFile(
   actor: string,
   projectId: string,
@@ -568,7 +568,7 @@ export async function saveSubmissionFile(
   if (!rows[0]) throw conflict("A file is already attached to this submission.");
 }
 
-/** 첨부 파일 (프로젝트 멤버만) */
+/** Attachment (project members only) */
 export async function getSubmissionFile(actor: string, projectId: string, taskId: string, submissionId: string) {
   await requireMember(projectId, actor);
   await submissionOf(projectId, taskId, submissionId);
@@ -577,7 +577,7 @@ export async function getSubmissionFile(actor: string, projectId: string, taskId
   return { name: rows[0].file_name as string, data: rows[0].data as Uint8Array };
 }
 
-/** 검토 사유 저장. 자기 제출은 검토할 수 없고, 제출 하나에 한 번만 (투표 자체는 온체인 review_task) */
+/** Saves a review reason. You cannot review your own submission, and only once per submission (the vote itself is the on-chain review_task) */
 export async function createReview(
   actor: string,
   projectId: string,
@@ -598,7 +598,7 @@ export async function createReview(
   return rows[0].id as string;
 }
 
-// ---------- 알림 ----------
+// ---------- Notifications ----------
 
 async function notify(recipient: string, projectId: string, kind: NotificationDto["kind"], payload: Record<string, unknown>) {
   await db().query("insert into notifications (recipient, project_id, kind, payload) values ($1, $2, $3, $4::jsonb)", [recipient, projectId, kind, JSON.stringify(payload)]);
@@ -625,11 +625,11 @@ export async function markNotificationsRead(actor: string, ids: string[]) {
   await db().query("update notifications set read_at = now() where recipient = $1 and id = any($2::uuid[]) and read_at is null", [actor, ids]);
 }
 
-// ---------- 온체인 동기화 상태 ----------
+// ---------- On-chain sync status ----------
 
 export const SYNC_TABLES = { project: "projects", task: "tasks", agreement: "agreements", submission: "submissions", review: "reviews" } as const;
 
-/** 동기화 대상 레코드와 그 프로젝트. 권한 확인용 */
+/** The record to sync and its project, for permission checks */
 export async function syncTarget(kind: keyof typeof SYNC_TABLES | "task_update", id: string, version?: number) {
   const q: Record<string, [string, unknown[]]> = {
     project: ["select p.*, p.id as project_id from projects p where p.id = $1", [id]],
@@ -651,7 +651,7 @@ export async function syncTarget(kind: keyof typeof SYNC_TABLES | "task_update",
   return rows[0];
 }
 
-/** draft/failed → pending (트랜잭션 보냄). 확정 기록은 건드리지 않는다 */
+/** draft/failed → pending (transaction sent). Confirmed records are never touched */
 export async function markSent(table: string, where: string, params: unknown[], tx: string) {
   const rows = await db().query(
     `update ${table} set sync_status = 'pending', tx_signature = $${params.length + 1} where ${where} and sync_status in ('draft', 'failed', 'pending') returning 1`,

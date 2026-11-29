@@ -1,4 +1,4 @@
-// 시드 프로젝트가 각 단계 화면을 확인하기에 맞는 상태인지 검증한다.
+// Checks that the sample projects are in the right state for each stage's screens.
 import { describe, expect, it } from "vitest";
 
 import { USDC } from "./format";

@@ -1,6 +1,6 @@
 "use client";
 
-// S6 / My working style. S5 위에 뜨는 모달. 저장하면 AI 초안(S8)의 "Match strengths"에 쓰인다. 소유자: C
+// S6 / My working style. Modal over S5. Used by the AI draft's "Match strengths" (S8). Owner: C
 
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -26,7 +26,7 @@ function StyleForm({ projectId, initial }: { projectId: string; initial: Working
   const [error, setError] = useState<string | null>(null);
   const close = () => router.push(routes.waiting(projectId));
 
-  /** 같은 역할을 good/avoid 양쪽에 둘 수 없다 */
+  /** The same role cannot be in both good and avoid */
   const toggle = (group: "good" | "avoid", role: Role) => {
     const other = group === "good" ? "avoid" : "good";
     const on = style[group].includes(role);

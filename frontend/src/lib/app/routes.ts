@@ -1,5 +1,5 @@
-// 화면 경로. 소유자: C
-// 화면 번호(S1~S16)와 경로의 대응은 frontend/CLAUDE.md "화면과 경로" 표를 따른다.
+// Screen routes. Owner: C
+// Screen numbers (S1–S16) map to routes as in the frontend/CLAUDE.md "Screens and routes" table.
 
 import type { Project } from "./types";
 
@@ -22,7 +22,7 @@ export const routes = {
   report: (id: string) => `/projects/${id}/report`, // S16
 };
 
-/** 프로젝트 상태에 맞는 화면 ("Open project") */
+/** Screen for the project's current stage ("Open project") */
 export function projectHome(p: Project): string {
   switch (p.status) {
     case "recruiting":
@@ -38,11 +38,11 @@ export function projectHome(p: Project): string {
     case "settled":
       return routes.settlement(p.id);
     case "cancelled":
-      return routes.waiting(p.id); // S5에서 보증금 반환
+      return routes.waiting(p.id); // deposits are withdrawn on S5
   }
 }
 
-/** 보드 화면 (진행 중이면 S11, 정리 기간이면 S14) */
+/** Board screen (S11 while active, S14 during cleanup) */
 export function boardRoute(p: Project): string {
   return p.status === "cleanup" ? routes.cleanup(p.id) : routes.dashboard(p.id);
 }

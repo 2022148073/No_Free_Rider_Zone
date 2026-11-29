@@ -1,5 +1,5 @@
-// POST /api/ai/draft — AI 태스크 초안 생성. 로그인(지갑 서명 세션) 필요, DB와 무관하게 동작한다. 소유자: C
-// 결과는 초안일 뿐이다: 저장·온체인 등록·합의는 클라이언트가 별도로 한다.
+// POST /api/ai/draft — AI task draft. Requires sign-in (wallet-signed session); works without the DB. Owner: C
+// The result is only a draft: saving, on-chain registration and agreement happen separately on the client.
 
 import { AI_ERROR_STATUS, type AiErrorBody, type AiErrorCode } from "@/server/ai/contract";
 import { generateAiDraft } from "@/server/ai/generate";
@@ -7,13 +7,13 @@ import { AiError, aiConfigured } from "@/server/ai/provider";
 import { validateDraftRequest } from "@/server/ai/validate";
 import { getSession } from "@/server/auth/session";
 
-/** 재시도 1회 포함 최대 소요 (배포 플랫폼 실행 제한) */
+/** Maximum duration including one retry (platform execution limit) */
 export const maxDuration = 150;
 
 const MAX_BODY_BYTES = 64 * 1024;
 const RATE_LIMIT = 10;
 const RATE_WINDOW_MS = 10 * 60_000;
-/** 지갑별 최근 호출 시각 (단일 인스턴스 메모리. 서버리스 다중 인스턴스에서는 근사치) */
+/** Recent call times per wallet (in-memory per instance; approximate with multiple serverless instances) */
 const calls = new Map<string, number[]>();
 
 function fail(code: AiErrorCode, error: string) {

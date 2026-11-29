@@ -1,6 +1,6 @@
 "use client";
 
-// S15 / Settlement result. 멤버별 환급·인수 보상·최종 금액, 내 정산금 받기 → S16 기여 보고서. 소유자: D
+// S15 / Settlement result. Per-member refunds, takeover rewards and totals; claim my settlement → S16 contribution report. Owner: D
 
 import Link from "next/link";
 import { useState } from "react";
@@ -18,14 +18,14 @@ export function S15Settlement() {
 
 function Settlement({ project: p }: { project: Project }) {
   const [claimOpen, setClaimOpen] = useState(false);
-  /** 정산금을 받을 지갑 = 현재 세션 지갑 (실제 지갑 또는 데모 지갑) */
+  /** Wallet that receives the settlement = current session wallet (real or guest) */
   const session = useDemo()?.wallet ?? null;
   const results = settlementResults(p);
   const mine = results.find((r) => r.wallet === ME.wallet);
   const claimed = !!p.members.find((m) => m.wallet === ME.wallet)?.claimed;
   const anyRedistributed = results.some((r) => r.redistributed > 0);
   const service = isServiceSession();
-  // 서비스 모드: 환급·인수 보상은 승인 때 이미 지급됐다. 수령(claim)으로 받는 것은 미완료분 정산 몫뿐이다
+  // Service mode: refunds and takeover rewards were paid on approval. Claiming only pays the share of unfinished work
   const claimable = service ? (mine?.redistributed ?? 0) : (mine?.final ?? 0);
 
   const breakdown = mine
@@ -111,11 +111,11 @@ function Settlement({ project: p }: { project: Project }) {
                 onClick={() => setClaimOpen(true)}
               >
                 <Icon name="wallet" />
-                {claimed ? (service ? "Received" : "Received (mock)") : claimable === 0 ? "Nothing left to claim" : service ? `Claim ${usdc(claimable)}` : "Receive to my wallet"}
+                {claimed ? "Received" : claimable === 0 ? "Nothing left to claim" : service ? `Claim ${usdc(claimable)}` : "Receive to my wallet"}
               </button>
               {claimed && (
                 <p className="mt-3 text-xs text-success-ink" role="status">
-                  {service ? "Paid to your wallet on-chain." : "Mock receipt recorded. No funds were transferred."}
+                  {service ? "Paid to your wallet on-chain." : "Payout recorded."}
                 </p>
               )}
             </section>
@@ -137,7 +137,6 @@ function Settlement({ project: p }: { project: Project }) {
           <span>Connected wallet</span>
           <strong>{shortWallet(session ?? ME.wallet)}</strong>
         </div>
-        <p className="text-xs leading-relaxed text-ink-dim">Mock mode · confirmation does not execute a blockchain transaction.</p>
         <div className="mt-5 flex gap-2.5 [&>*]:flex-1">
           <button type="button" className={btn.secondary} onClick={() => setClaimOpen(false)}>
             Cancel
@@ -147,7 +146,7 @@ function Settlement({ project: p }: { project: Project }) {
             className={btn.primary}
             onClick={async () => {
               setClaimOpen(false);
-              if (await perform.claim(p.id)) notify(isServiceSession() ? "Payout received." : "Payout received (mock).");
+              if (await perform.claim(p.id)) notify("Payout received.");
             }}
           >
             Confirm receipt

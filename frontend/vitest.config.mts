@@ -1,4 +1,4 @@
-// 단위 테스트 (목업 규칙·상태 전이). e2e(Playwright)는 e2e/ 에 따로 있다.
+// Unit tests (rules, state transitions, server, AI). e2e (Playwright) lives in e2e/.
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({

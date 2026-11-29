@@ -1,7 +1,7 @@
 "use client";
 
-// S8 / Draft with AI — setup. S7 위 모달 → S9. 소유자: D
-// 서비스 모드는 서버의 AI API(/api/ai/draft), 데모·목업은 로컬 규칙(rules.ts generateDraft)으로 초안을 만든다.
+// S8 / Draft with AI — setup. Modal over S7 → S9. Owner: D
+// Service mode uses the server's AI API (/api/ai/draft); guest mode builds the draft from local rules (rules.ts generateDraft).
 
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -25,7 +25,7 @@ export function S08AiDraftSetup() {
 function SetupForm({ projectId, previous, memberCount }: { projectId: string; previous: AiDraft | null; memberCount: number }) {
   const router = useRouter();
   const [brief, setBrief] = useState(previous?.brief ?? SAMPLE_BRIEF);
-  // 모든 팀원에게 태스크가 하나 이상 가야 하므로 최소 개수 = 팀원 수
+  // Every member needs at least one task, so the minimum count = team size
   const min = Math.min(DRAFT_MAX, minDraftCount(memberCount, DRAFT_MIN));
   const [count, setCount] = useState(Math.max(min, previous?.count ?? Math.min(DRAFT_MAX, Math.max(DRAFT_MIN, memberCount))));
   const [approach, setApproach] = useState<DraftApproach>(previous?.approach ?? "even");
@@ -43,7 +43,7 @@ function SetupForm({ projectId, previous, memberCount }: { projectId: string; pr
       await actions.requestDraft(projectId, { brief: brief.trim(), count, approach });
       router.push(routes.draftResult(projectId));
     } catch (err) {
-      // AI 실패 시 로컬 템플릿으로 대신하지 않는다
+      // Never fall back to a local template when the AI fails
       setError(`AI draft failed: ${(err as Error).message}`);
     } finally {
       setGenerating(false);
@@ -103,7 +103,7 @@ function SetupForm({ projectId, previous, memberCount }: { projectId: string; pr
         <p className="text-[11px] leading-relaxed text-ink-dim">
           {service
             ? "Sent to the AI service without names or wallet addresses. The result is only a draft until your team signs."
-            : "Mock mode · no data is sent. The draft is built from local rules and saved working styles."}
+            : "The draft is built from your brief and saved working styles."}
         </p>
         {error && (
           <p role="alert" className="mt-3 text-xs text-warning-ink">

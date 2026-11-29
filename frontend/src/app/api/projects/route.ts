@@ -1,4 +1,4 @@
-// GET /api/projects → 내가 멤버인 프로젝트 / POST {name, description} → 프로젝트 초안 (온체인 생성 전). 소유자: C
+// GET /api/projects → projects I am a member of / POST {name, description} → project draft (before it is on-chain). Owner: C
 import { handle, json, readJson, requireDb, requireSession, str } from "@/server/http";
 import { createProject, listProjects } from "@/server/repo";
 

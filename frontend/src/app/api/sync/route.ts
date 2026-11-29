@@ -1,11 +1,11 @@
-// POST /api/sync {kind, id, action, txSignature?, taskIndex?, version?} — 온체인 트랜잭션 결과를 오프체인 레코드에 반영. 소유자: C
-//   sent    : 트랜잭션을 보냈다 → pending (+ tx_signature). task는 taskIndex로 Task PDA를 기록한다
-//   failed  : 트랜잭션 실패 → failed (내용을 고쳐 다시 보낼 수 있다)
-//   confirm : 서버가 직접 확인한 뒤에만 confirmed —
-//             트랜잭션의 프로그램 ID·instruction·대상 PDA·서명자·인자(해시·승인 여부)·실행 결과 + 계정의 현재 해시·합의서 버전.
-//             다른 레코드에 이미 쓰인 서명이나 레코드보다 오래된 트랜잭션은 거부한다.
-//   removed : (task) remove_task가 확인되고 Task 계정이 닫혔으면 DB 행 삭제
-// 트랜잭션이 성공했는데 확정이 실패하면(409) 클라이언트는 트랜잭션을 다시 보내지 않고 confirm만 다시 호출한다.
+// POST /api/sync {kind, id, action, txSignature?, taskIndex?, version?} — records on-chain transaction results on off-chain records. Owner: C
+//   sent    : the transaction was sent → pending (+ tx_signature). For tasks, records the Task PDA from taskIndex
+//   failed  : the transaction failed → failed (the content can be fixed and sent again)
+//   confirm : confirmed only after the server checks it directly —
+//             the transaction's program ID, instruction, target PDA, signer, args (hashes, approve flag) and result + the account's current hash and agreement version.
+//             Signatures already used by another record and transactions older than the record are rejected.
+//   removed : (task) delete the DB row once remove_task is confirmed and the Task account is closed
+// If the transaction succeeded but confirmation fails (409), the client never resends the transaction; it only calls confirm again.
 import { PublicKey } from "@solana/web3.js";
 
 import type { SyncAction, SyncKind } from "@/lib/backend/types";
@@ -74,8 +74,8 @@ export const POST = handle(async (req: Request) => {
     return json({ status: "removed" });
   }
 
-  // confirm: 트랜잭션 내용 + 현재 계정 상태를 모두 확인
-  const fresh = await syncTarget(kind, id, version); // sent에서 기록한 PDA 포함
+  // confirm: check both the transaction content and the current account state
+  const fresh = await syncTarget(kind, id, version); // includes the PDA recorded by sent
   const tx = (kind === "task_update" ? fresh.pending_tx : fresh.tx_signature) as string | null;
   if (!tx) throw conflict("No transaction was recorded for this record.");
   if (await txUsedElsewhere(tx, table, recordKey)) throw conflict("This transaction is already recorded for another record.");
@@ -96,7 +96,7 @@ export const POST = handle(async (req: Request) => {
     const expected = (fresh.content as { onchainVersion?: number }).onchainVersion;
     ok = !!p && p.agreementHash === fresh.agreement_hash && p.agreementVersion === expected;
   }
-  // submission·review는 트랜잭션 검증(서명자·인자·성공)으로 확정. 이후 상태는 계속 바뀌므로 계정 값으로 다시 보지 않는다
+  // Submissions and reviews are confirmed by the transaction check (signer, args, success); their account state keeps changing afterwards
   if (!ok) throw conflict("The on-chain account does not match this record.");
 
   if (kind === "task_update") {

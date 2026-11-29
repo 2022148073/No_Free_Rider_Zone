@@ -1,5 +1,5 @@
-// ★ 공유 파일. instruction 추가·변경은 루트 CLAUDE.md §5 절차를 따른다.
-// 여기는 디스패치만 한다. 실제 로직은 instructions/*.rs, 계산은 logic.rs에 있다.
+// ★ Shared file. Adding or changing instructions follows the root CLAUDE.md §5 process.
+// Dispatch only. Logic is in instructions/*.rs, math in logic.rs.
 
 use anchor_lang::prelude::*;
 
@@ -13,14 +13,14 @@ pub mod vault;
 
 pub use instructions::*;
 
-// 뼈대용 임시 ID. D가 배포 키페어를 만든 뒤 `anchor keys sync`로 갱신한다.
+// Program ID synced with `anchor keys sync` from the deploy keypair (docs/DEPLOYMENT.md).
 declare_id!("2JH4JB1CAhBg664KYX74HMwJpjK8sUsaTU3Rvy52tthK");
 
 #[program]
 pub mod no_free_rider {
     use super::*;
 
-    // ---------- 모집 (S3~S5) ----------
+    // ---------- Recruiting (S3–S5) ----------
 
     #[allow(clippy::too_many_arguments)]
     pub fn create_project(
@@ -44,7 +44,7 @@ pub mod no_free_rider {
         instructions::project::lock_members(ctx)
     }
 
-    // ---------- 합의서 (S7~S10) ----------
+    // ---------- Agreement (S7–S10) ----------
 
     pub fn create_task(ctx: Context<CreateTask>, assignee: Pubkey, points: u16, content_hash: [u8; 32]) -> Result<()> {
         instructions::agreement::create_task(ctx, assignee, points, content_hash)
@@ -70,7 +70,7 @@ pub mod no_free_rider {
         instructions::agreement::request_changes(ctx)
     }
 
-    // ---------- 진행 (S11~S13) ----------
+    // ---------- Work (S11–S13) ----------
 
     pub fn submit_task(ctx: Context<SubmitTask>, submission_hash: [u8; 32]) -> Result<()> {
         instructions::task::submit_task(ctx, submission_hash)
@@ -80,7 +80,7 @@ pub mod no_free_rider {
         instructions::task::review_task(ctx, approve)
     }
 
-    // ---------- 정리·정산 (S14·S15) ----------
+    // ---------- Cleanup and settlement (S14, S15) ----------
 
     pub fn end_work_period(ctx: Context<ProjectClock>) -> Result<()> {
         instructions::settle::end_work_period(ctx)
@@ -98,7 +98,7 @@ pub mod no_free_rider {
         instructions::settle::claim_settlement(ctx)
     }
 
-    // ---------- 시작 전 취소·보증금 반환 ----------
+    // ---------- Cancel before start and return deposits ----------
 
     pub fn cancel_project(ctx: Context<ProjectClock>) -> Result<()> {
         instructions::cancel::cancel_project(ctx)

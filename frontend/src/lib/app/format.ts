@@ -1,12 +1,12 @@
-// 표시용 포맷 유틸. 소유자: C
-// 금액은 micro-USDC 정수로 다루고 표시할 때만 문자열로 바꾼다.
+// Display formatting helpers. Owner: C
+// Amounts are integers (micro-USDC in guest mode, lamports in service mode) and become strings only for display.
 
 import { lamportsToSol, solToLamports } from "../solana/format";
 
 export const USDC = 1_000_000;
 const DAY = 86_400_000;
 
-/** 금액 단위. 데모·목업 = micro-USDC, 서비스 모드 = lamports (store가 세션에 맞춰 바꾼다) */
+/** Amount unit. Guest mode = micro-USDC, service mode = lamports (the store switches it per session) */
 let amountUnit: "USDC" | "SOL" = "USDC";
 export function setAmountUnit(unit: "USDC" | "SOL") {
   amountUnit = unit;
@@ -16,8 +16,8 @@ export function getAmountUnit() {
 }
 
 /**
- * 금액 표시. 데모: 10_000_000 micro-USDC → "10 USDC". 서비스 모드: 1_500_000_000 lamports → "1.5 SOL" (소수 4자리까지 내림 표시).
- * 표시 전용이다. 계산은 정수(lamports는 bigint)로 한다.
+ * Amount display. Guest: 10_000_000 micro-USDC → "10 USDC". Service mode: 1_500_000_000 lamports → "1.5 SOL" (up to 4 decimals, rounded down).
+ * Display only. Math uses integers (lamports as bigint).
  */
 export function usdc(units: number, withUnit = true): string {
   if (amountUnit === "SOL") {
@@ -29,38 +29,38 @@ export function usdc(units: number, withUnit = true): string {
   return withUnit ? `${text} USDC` : text;
 }
 
-/** 최소 보증금 (온체인 MIN_DEPOSIT_LAMPORTS) */
+/** Minimum deposit (on-chain MIN_DEPOSIT_LAMPORTS) */
 export const MIN_DEPOSIT_LAMPORTS = 10_000_000n;
 
-/** "0.5" SOL → lamports bigint. 형식이 잘못됐거나(소수 9자리 초과 등) 최소 보증금 미만이면 null */
+/** "0.5" SOL → lamports bigint. null if malformed (e.g. more than 9 decimals) or below the minimum deposit */
 export function parseSolDeposit(input: string): bigint | null {
   const v = solToLamports(input);
   return v !== null && v >= MIN_DEPOSIT_LAMPORTS ? v : null;
 }
 
-/** Unix 초 → ms (화면 시각은 ms, 온체인 시각은 초) */
+/** Unix seconds → ms (screen times are ms, on-chain times are seconds) */
 export const secToMs = (s: number) => s * 1000;
-/** ms → Unix 초 (내림) */
+/** ms → Unix seconds (rounded down) */
 export const msToSec = (ms: number) => Math.floor(ms / 1000);
 
-/** "10" / "10.5" → micro-USDC. 형식이 잘못되면 null */
+/** "10" / "10.5" → micro-USDC. null if malformed */
 export function parseUsdc(input: string): number | null {
   const m = input.trim().match(/^(\d{1,7})(?:\.(\d{1,2}))?$/);
   if (!m) return null;
   return Number(m[1]) * USDC + Number((m[2] ?? "").padEnd(2, "0")) * 10_000;
 }
 
-/** "7xK2...9fQ" (디자인 표기) */
+/** "7xK2...9fQ" (design notation) */
 export function shortWallet(wallet: string): string {
   return wallet.length > 10 ? `${wallet.slice(0, 4)}...${wallet.slice(-3)}` : wallet;
 }
 
-/** 남은 기간 → "7 days left" */
+/** Time left → "7 days left" */
 export function daysLeft(deadline: number, now: number): string {
   const diff = deadline - now;
   if (diff <= 0) return "Ended";
   if (diff < DAY) return "Ends today";
-  // useNow()는 30초마다 갱신되므로 ceil을 쓰면 방금 만든 7일 프로젝트가 "8 days"로 보인다
+  // useNow() refreshes every 30 s, so ceil would show a just-created 7-day project as "8 days"
   const days = Math.max(1, Math.round(diff / DAY));
   return `${days} day${days === 1 ? "" : "s"} left`;
 }
@@ -74,7 +74,7 @@ export function countdown(deadline: number, now: number): string {
   return `${h}h ${m}m remaining`;
 }
 
-/** ms → 로컬 기준 "YYYY-MM-DD" */
+/** ms → local "YYYY-MM-DD" */
 export function toDateInput(ms: number): string {
   const d = new Date(ms);
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");

@@ -1,5 +1,5 @@
-// PUT /api/projects/:id/draft → AI 초안 저장(새 초안 또는 편집) / PATCH {draftId, status} → 적용·폐기 표시. 소유자: C
-// 초안은 제안일 뿐이다. 적용해도 태스크 온체인 등록·합의를 대신하지 않는다.
+// PUT /api/projects/:id/draft → save an AI draft (new or edited) / PATCH {draftId, status} → mark applied or discarded. Owner: C
+// A draft is only a proposal. Applying it never replaces on-chain task registration or the team's agreement.
 import type { DraftTaskDto } from "@/lib/backend/types";
 import { badRequest, date, handle, int, json, readJson, requireDb, requireSession, str, strList, uuid, wallet } from "@/server/http";
 import { closeDraft, saveDraft } from "@/server/repo";

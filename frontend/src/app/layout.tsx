@@ -1,5 +1,5 @@
-// ★ 공유 (C·D 합의 후 변경)
-// 지갑 연결은 실제 Solana 지갑(Providers → NfrzProvider). 화면 데이터는 아직 @/lib/app 목업.
+// ★ Shared (change only after C and D agree)
+// Wallet connection uses a real Solana wallet (Providers → NfrzProvider).
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import type { ReactNode } from "react";

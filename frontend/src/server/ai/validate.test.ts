@@ -1,4 +1,4 @@
-// AI 초안 요청·응답 검증 최소 테스트. 소유자: C
+// Minimal tests for AI draft request/response validation. Owner: C
 import { describe, expect, it } from "vitest";
 
 import type { AiDraftRequest, AiDraftTask } from "./contract";

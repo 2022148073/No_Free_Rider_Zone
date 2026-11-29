@@ -1,6 +1,6 @@
 "use client";
 
-// S3 / Create project. S2 위에 뜨는 모달. 생성하면 초대 링크를 보여 주고 S5(대기실)로 이어진다. 소유자: C
+// S3 / Create project. Modal over S2. After creating, shows the invite link and continues to S5 (waiting room). Owner: C
 
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, useState } from "react";
@@ -10,7 +10,7 @@ import { Icon } from "@/components/ui/Icon";
 import { btn, cn, input, label } from "@/components/ui/styles";
 import { actions, DEFAULT_DEPOSIT_UNITS, isServiceSession, parseSolDeposit, parseUsdc, routes, usdc, type Project } from "@/lib/app";
 
-/** 만든 프로젝트 + 공유할 초대 링크 (서비스 모드는 서버가 발급한 실제 링크) */
+/** Created project + invite link to share (service mode: the real link issued by the server) */
 type Created = { project: Project; link: string };
 
 const NAME_MAX = 100;
@@ -22,7 +22,7 @@ export function S03CreateProject() {
   const [created, setCreated] = useState<Created | null>(null);
   const close = () => router.push(routes.projects);
 
-  // 다른 화면으로 가면(Activity로 숨겨짐) 결과 화면을 지워, 다음에 열 때 새 폼이 보이게 한다
+  // Clear the result when leaving (hidden by Activity) so the form is fresh next time
   useLayoutEffect(() => () => setCreated(null), []);
 
   return created ? (
@@ -36,19 +36,19 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [name, setName] = useState("");
   const [deadlineDays, setDeadlineDays] = useState(7);
   const service = isServiceSession();
-  // 서비스 모드는 SOL(lamports bigint), 데모는 USDC
+  // Service mode uses SOL (lamports bigint); guest mode uses USDC
   const [deposit, setDeposit] = useState(service ? "0.1" : String(DEFAULT_DEPOSIT_UNITS / 1_000_000));
   const [size, setSize] = useState(4);
   const [windowHours, setWindowHours] = useState(48);
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  // 서비스 모드 시연용 시간 (분). 실제 온체인 시간 검증을 그대로 받는다
+  // Service mode custom timing (minutes). Real on-chain time checks still apply
   const [demo, setDemo] = useState(false);
   const [demoMin, setDemoMin] = useState({ deposit: "2", deadline: "5", cleanup: "1" });
 
   const depositLamports = service ? parseSolDeposit(deposit) : null;
-  /** 표시·요약용 (서비스 모드는 lamports를 number로: 표시 전용) */
+  /** For display and summary (service mode: lamports as number, display only) */
   const depositUnits = service ? (depositLamports === null ? null : Number(depositLamports)) : parseUsdc(deposit);
 
   const submit = async (e: React.FormEvent) => {
@@ -60,7 +60,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
     let demoTiming: { depositSecs: number; deadlineSecs: number; cleanupSecs: number } | undefined;
     if (service && demo) {
       const [d, w, c] = [demoMin.deposit, demoMin.deadline, demoMin.cleanup].map((v) => (/^\d{1,4}$/.test(v.trim()) ? Number(v) * 60 : NaN));
-      if (![d, w, c].every((x) => x >= 60)) return setError("Demo times must be whole minutes (1 or more).");
+      if (![d, w, c].every((x) => x >= 60)) return setError("Times must be whole minutes (1 or more).");
       if (d > w) return setError("The deposit window must end before (or with) the work deadline.");
       demoTiming = { depositSecs: d, deadlineSecs: w, cleanupSecs: c };
     }
@@ -70,7 +70,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
       onCreated({ project, link: `https://nofreerider.zone/join/${project.inviteCode}` });
       return;
     }
-    // 서비스 모드: 서버에 프로젝트(오프체인)와 초대 링크를 만든다
+    // Service mode: create the project (off-chain) and the invite link on the server
     setSaving(true);
     try {
       const project = await actions.createProjectService(input, window.location.origin);
@@ -160,7 +160,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
                 <div className="col-span-2 rounded-lg border border-dashed border-line-strong p-3">
                   <label className="flex items-center gap-2 text-[13px] font-semibold">
                     <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} />
-                    Demo timing (minutes)
+                    Custom timing (minutes)
                   </label>
                   {demo && (
                     <div className="mt-3 grid grid-cols-3 gap-3 max-[680px]:grid-cols-1">
@@ -222,7 +222,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
             </section>
             <p className="mt-5 flex items-center gap-2.5 text-[11px] text-ink-muted">
               <Icon name="lock" className="size-[15px] text-ink-dim" />
-              You will confirm the project setup with your wallet (mock).
+              You will confirm the project setup with your wallet.
             </p>
           </div>
         </div>
@@ -262,7 +262,7 @@ function CreatedDialog({ project, link, onClose, onOpen }: { project: Project; l
       <p className="text-xs text-ink-dim">
         {isServiceSession()
           ? "Your deposit was sent with the create transaction. If it failed, retry from the waiting room. The link works for 72 hours."
-          : "Mock project · no wallet transaction or real invitation was created."}
+          : "Share this invite link with your team."}
       </p>
       {copied === "failed" && <p className="mt-2 text-xs text-warning-ink">Copy unavailable. Select the link to copy it manually.</p>}
       <div className="mt-5 flex justify-end gap-2.5">

@@ -1,13 +1,13 @@
-// 목업 시드 데이터. 소유자: C
-// 연결한 목업 지갑 = Minji. 단계가 서로 다른 프로젝트를 넣어 두어 화면마다 바로 확인할 수 있다 (frontend/CLAUDE.md "시드 프로젝트").
-// - Business 101 - Team 3 : 초대받음, 아직 미참여 (S4 → 전체 흐름의 시작점, e2e가 사용)
-// - 나머지 6개           : recruiting / agreement / signing / active / cleanup / settled 각 1개
-// 지갑 주소는 실제 키가 아니다.
+// Sample data for guest mode. Owner: C
+// The guest wallet is Minji. Projects at every stage let each screen be checked right away (frontend/CLAUDE.md "Sample projects").
+// - Business 101 - Team 3 : invited, not joined yet (S4 → start of the full flow, used by e2e)
+// - The other six        : one each in recruiting / agreement / signing / active / cleanup / settled
+// Wallet addresses are not real keys.
 
 import { slugify, toDateInput, USDC } from "./format";
 import type { DemoState, Member, Person, Project, Review, Task, TaskStatus, WorkingStyle } from "./types";
 
-/** 시드 구조가 바뀌면 올린다 → 저장된 예전 데모 상태를 버리고 새 시드로 시작 */
+/** Bump when the sample structure changes → discards the old saved state and starts from the new sample data */
 export const DEMO_VERSION = 2;
 
 export const ME: Person = { wallet: "7xK2mQ4vR8sT3nWc6HdJ1aZbE5uFgLpY2qXr7k9fQ", name: "Minji" };
@@ -18,7 +18,7 @@ export const TAEWOO: Person = { wallet: "Tae3wQo8pR5tYc2xVn7mK4dHj6gF9aLzB1sE5uQ
 export const HYERIN: Person = { wallet: "Hye7rN4pQ2tWc8xVm5kJ3dFg9hL6aZbR1uE7sT3n", name: "Hyerin" };
 export const DOHYUN: Person = { wallet: "Doh5yN8pQ3tWc2xVm7kJ4dFg6hL9aZbR1uE5sT2k", name: "Dohyun" };
 
-/** 새 프로젝트에서 "팀원 입금 시뮬레이션" 때 채워 넣는 사람들 */
+/** People added when simulating teammate deposits in a new project */
 export const DEMO_TEAMMATES: Person[] = [JUNHO, SEOYEON, TAEWOO, HYERIN, DOHYUN];
 
 const STYLES: Record<string, WorkingStyle> = {
@@ -38,7 +38,7 @@ const DAY = 24 * HOUR;
 
 export const SEED_PROJECT_ID = "p-b101-team3";
 
-/** 단계별 시드 프로젝트 id (화면 확인·테스트용) */
+/** Sample project ids per stage (for screens and tests) */
 export const SEED_IDS = {
   invited: SEED_PROJECT_ID,
   recruiting: "p-mkt201-team1",
@@ -49,18 +49,18 @@ export const SEED_IDS = {
   settled: "p-stat110-team8",
 } as const;
 
-// ---------- 빌더 ----------
+// ---------- Builders ----------
 
 interface TaskOpts {
   description?: string;
   criteria?: string[];
-  /** 인수인계된 태스크의 원래 담당자 */
+  /** Original assignee of a taken-over task */
   original?: Person;
-  /** review/done일 때 승인한 사람 */
+  /** Approvers when in review/done */
   approvedBy?: Person[];
-  /** 반려 사유 (progress 상태) */
+  /** Rejection reason (progress status) */
   feedback?: string;
-  /** 제출 시각 */
+  /** Submission time */
   at?: number;
 }
 
@@ -128,15 +128,15 @@ function project(o: ProjectOpts): Project {
   };
 }
 
-/** 서명까지 끝난(진행 이후) 프로젝트의 멤버 */
+/** Members of a project that has been signed (started or later) */
 function signed(...people: Person[]): Member[] {
   return people.map((p) => ({ ...demoMember(p), signed: true }));
 }
 
-// ---------- 시드 ----------
+// ---------- Sample projects ----------
 
 export function seedState(now: number): DemoState {
-  // 1. 초대받음 (S4): 3/4명 입금, 내 자리만 남음
+  // 1. Invited (S4): 3/4 deposited, only my seat left
   const b101: Project = {
     ...project({
       id: SEED_IDS.invited,
@@ -154,7 +154,7 @@ export function seedState(now: number): DemoState {
     inviteCode: "b101-team3",
   };
 
-  // 2. 모집 중 (S5): 내가 팀장, Dohyun 미입금 + 빈자리 1
+  // 2. Recruiting (S5): I am the leader, Dohyun has not paid + 1 open seat
   const recruiting: Project = {
     ...project({
       id: SEED_IDS.recruiting,
@@ -170,7 +170,7 @@ export function seedState(now: number): DemoState {
     teamSize: 4,
   };
 
-  // 3. 합의서 작성 중 (S7): 포인트 70/100, Hyerin 태스크 없음 → 검증 경고 + 변경 요청
+  // 3. Writing the agreement (S7): 70/100 points, Hyerin has no task → validation warning + change request
   const agreementDeadline = now + 12 * DAY;
   const agreement = project({
     id: SEED_IDS.agreement,
@@ -188,7 +188,7 @@ export function seedState(now: number): DemoState {
     changeRequests: [{ author: SEOYEON.wallet, note: "Hyerin still needs a task — maybe the final report?", at: now - 5 * HOUR }],
   });
 
-  // 4. 서명 중 (S10): Dohyun·Junho 서명, 나와 Seoyeon 미서명 → 2 of 4
+  // 4. Signing (S10): Dohyun and Junho signed, Seoyeon and I have not → 2 of 4
   const signingDeadline = now + 9 * DAY;
   const signing: Project = {
     ...project({
@@ -210,7 +210,7 @@ export function seedState(now: number): DemoState {
   };
   signing.members.forEach((m) => (m.signed = m.wallet === DOHYUN.wallet || m.wallet === JUNHO.wallet));
 
-  // 5. 진행 중 (S11~S13): 내 검토 대기 1건, 내 태스크 반려됨 1건, 완료 2건, Taewoo 미착수
+  // 5. In progress (S11–S13): 1 waiting for my review, 1 of my tasks rejected, 2 done, Taewoo has not started
   const activeDeadline = now + 3 * DAY;
   const A = SEED_IDS.active;
   const active = project({
@@ -234,7 +234,7 @@ export function seedState(now: number): DemoState {
     ],
   });
 
-  // 6. 정리 기간 (S14): Dohyun의 에세이가 미완료 → 인수 가능
+  // 6. Cleanup (S14): Dohyun's essay is unfinished → can be taken over
   const cleanupDeadline = now - DAY;
   const C = SEED_IDS.cleanup;
   const cleanup = project({
@@ -254,7 +254,7 @@ export function seedState(now: number): DemoState {
     ],
   });
 
-  // 7. 정산 완료 (S15·S16): Junho가 Taewoo 태스크 인수, Taewoo의 남은 태스크는 완료자에게 분배
+  // 7. Settled (S15·S16): Junho took over Taewoo's task; Taewoo's remaining task was split among completers
   const settledDeadline = now - 5 * DAY;
   const S = SEED_IDS.settled;
   const settled = project({

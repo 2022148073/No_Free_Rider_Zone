@@ -1,5 +1,5 @@
-// 서버 API(src/app/api/**) 호출. 브라우저 전용. 소유자: C
-// 세션은 httpOnly 쿠키라 JS에서 읽지 않는다. 지갑 주소는 서버가 세션에서 정한다.
+// Server API (src/app/api/**) calls. Browser only. Owner: C
+// The session is an httpOnly cookie, never read by JS. The server derives the wallet from the session.
 
 import type { AiDraftRequest, AiDraftResponse } from "@/server/ai/contract";
 
@@ -51,16 +51,16 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 const enc = encodeURIComponent;
 
 export const api = {
-  // 인증
+  // Auth
   nonce: (wallet: string) => call<{ nonce: string; message: string; expiresAt: string }>("POST", "/api/auth/nonce", { wallet }),
   verify: (nonce: string, signature: string) => call<SessionDto>("POST", "/api/auth/verify", { nonce, signature }),
   session: () => call<SessionDto>("GET", "/api/auth/session"),
   logout: () => call<{ ok: true }>("DELETE", "/api/auth/session"),
 
-  // 사용자
+  // Users
   saveProfile: (displayName: string) => call<ProfileDto>("PUT", "/api/me", { displayName }),
 
-  // 프로젝트·초대
+  // Projects and invites
   listProjects: () => call<ProjectDto[]>("GET", "/api/projects"),
   createProject: (name: string, description: string) => call<ProjectDto>("POST", "/api/projects", { name, description }),
   project: (id: string) => call<ProjectDetailDto>("GET", `/api/projects/${enc(id)}`),
@@ -68,7 +68,7 @@ export const api = {
   previewInvite: (code: string) => call<InvitePreviewDto>("GET", `/api/invites/${enc(code)}`),
   acceptInvite: (code: string) => call<{ projectId: string }>("POST", `/api/invites/${enc(code)}`),
 
-  // 오프체인 내용
+  // Off-chain content
   saveWorkingStyle: (projectId: string, style: WorkingStyleDto) => call<{ ok: true }>("PUT", `/api/projects/${enc(projectId)}/working-style`, style),
   saveTask: (projectId: string, taskId: string, t: { title: string; description: string; criteria: string[]; due: string; hours: number | null; why: string | null }) =>
     call<TaskContentDto>("PUT", `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}`, t),
@@ -83,7 +83,7 @@ export const api = {
   startTask: (projectId: string, taskId: string) => call<{ ok: true }>("POST", `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}/start`),
   submit: (projectId: string, taskId: string, s: { url: string; note: string; fileName: string | null; checked: number[] }) =>
     call<SubmissionDto>("POST", `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}/submissions`, s),
-  /** 제출 첨부 파일 업로드 (multipart) */
+  /** Upload a submission attachment (multipart) */
   async uploadSubmissionFile(projectId: string, taskId: string, submissionId: string, file: File): Promise<void> {
     const form = new FormData();
     form.append("file", file);
@@ -98,19 +98,19 @@ export const api = {
       throw new ApiError(res.status, data?.code ?? "HTTP_ERROR", data?.error ?? `Upload failed (${res.status}).`);
     }
   },
-  /** 첨부 파일 내려받기 주소 (같은 출처 쿠키로 인증) */
+  /** Attachment download URL (authenticated by the same-origin cookie) */
   submissionFileUrl: (projectId: string, taskId: string, submissionId: string) => `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}/submissions/${enc(submissionId)}/file`,
   review: (projectId: string, taskId: string, r: { submissionId: string; decision: "approved" | "rejected"; reason: string }) =>
     call<{ id: string }>("POST", `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}/reviews`, r),
 
-  // 알림
+  // Notifications
   notifications: () => call<NotificationDto[]>("GET", "/api/notifications"),
   markRead: (ids: string[]) => call<{ ok: true }>("PATCH", "/api/notifications", { ids }),
 
-  // 온체인 결과 반영 (프로그램 연동 단계에서 사용)
+  // Record on-chain results (confirmation)
   sync: (b: { kind: SyncKind; id: string; action: SyncAction; txSignature?: string; taskIndex?: number; version?: number }) =>
     call<{ status: string }>("POST", "/api/sync", b),
 
-  // AI 초안 (DB 없이 동작)
+  // AI draft (works without the DB)
   aiDraft: (req: AiDraftRequest) => call<AiDraftResponse>("POST", "/api/ai/draft", req),
 };

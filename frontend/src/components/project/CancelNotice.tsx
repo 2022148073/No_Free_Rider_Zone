@@ -1,7 +1,7 @@
 "use client";
 
-// 서비스 모드: 시작 전 마감이 지난 프로젝트의 취소·보증금 반환 안내 (S5·S7·S10). 소유자: C
-// 온체인 cancel_project 조건과 같은 rules.canCancel로 보여 주고, 버튼은 실제 트랜잭션을 보낸다.
+// Service mode: cancel and deposit-return notice for projects whose pre-start deadline passed (S5, S7, S10). Owner: C
+// Shown with rules.canCancel (same conditions as on-chain cancel_project); the button sends a real transaction.
 
 import { btn } from "@/components/ui/styles";
 import { actions, canCancel, depositOwed, isServiceSession, ME, useNow, type Project } from "@/lib/app";

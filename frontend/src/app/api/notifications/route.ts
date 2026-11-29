@@ -1,4 +1,4 @@
-// GET /api/notifications → 내 알림 / PATCH {ids} → 읽음 표시. 소유자: C
+// GET /api/notifications → my notifications / PATCH {ids} → mark as read. Owner: C
 import { badRequest, handle, json, readJson, requireDb, requireSession, uuid } from "@/server/http";
 import { listNotifications, markNotificationsRead } from "@/server/repo";
 

@@ -1,6 +1,6 @@
-// POST /api/projects/:id/agreements {terms} → 합의서 새 버전. 소유자: C
-// agreement_hash는 클라이언트 값이 아니라 서버가 RPC로 읽은 실제 온체인 태스크(담당자·포인트·contentHash)와
-// 프로젝트 값(보증금·인원·마감·정리 기간)으로 hash.ts로 계산한다. 제안자는 온체인 멤버여야 한다.
+// POST /api/projects/:id/agreements {terms} → new agreement version. Owner: C
+// agreement_hash is not taken from the client: the server computes it with hash.ts from the actual on-chain tasks (assignee, points, contentHash)
+// and project values (deposit, team size, deadline, cleanup period) read over RPC. The proposer must be an on-chain member.
 import { readProject, readTasks } from "@/server/chain";
 import { conflict, forbidden, handle, json, readJson, requireDb, requireSession, strList, uuid } from "@/server/http";
 import { createAgreementVersion, projectPdaOf } from "@/server/repo";

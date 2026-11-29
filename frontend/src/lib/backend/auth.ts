@@ -1,7 +1,7 @@
 "use client";
 
-// 지갑 서명 로그인 상태 (서비스 모드). 소유자: C
-// 서버 세션(httpOnly 쿠키)이 지금 연결된 지갑의 것인지 확인하고, 아니면 지갑 서명을 받아 새로 로그인한다.
+// Wallet sign-in state (service mode). Owner: C
+// Checks that the server session (httpOnly cookie) belongs to the connected wallet; otherwise signs in again with a wallet signature.
 
 import { useSyncExternalStore } from "react";
 
@@ -11,11 +11,11 @@ import type { ProfileDto } from "./types";
 export type AuthStatus =
   | { kind: "idle" }
   | { kind: "checking"; wallet: string }
-  /** 이 지갑의 서명이 필요하다 */
+  /** This wallet needs to sign */
   | { kind: "needs-signature"; wallet: string; error?: string }
   | { kind: "signing"; wallet: string }
   | { kind: "signed-in"; wallet: string; profile: ProfileDto | null }
-  /** 서버(SESSION_SECRET·DB)가 설정되지 않음 → 이 브라우저에서만 동작 */
+  /** Server (SESSION_SECRET or DB) not configured → works in this browser only */
   | { kind: "unavailable"; wallet: string; error: string };
 
 let status: AuthStatus = { kind: "idle" };
@@ -43,7 +43,7 @@ export function getAuthStatus(): AuthStatus {
 
 const unavailable = (e: unknown) => e instanceof ApiError && (e.status === 503 || e.code === "NETWORK");
 
-/** 서버 세션이 이 지갑 것인지 확인. 다른 지갑이거나 없으면 서명이 필요하다 */
+/** Checks whether the server session belongs to this wallet. A different or missing session needs a signature */
 export async function checkSession(wallet: string): Promise<AuthStatus> {
   if ((status.kind === "signed-in" || status.kind === "checking" || status.kind === "signing") && status.wallet === wallet) return status;
   set({ kind: "checking", wallet });
@@ -53,7 +53,7 @@ export async function checkSession(wallet: string): Promise<AuthStatus> {
       set({ kind: "signed-in", wallet, profile: s.profile });
       return status;
     }
-    await api.logout().catch(() => {}); // 다른 지갑의 세션은 버린다
+    await api.logout().catch(() => {}); // drop another wallet's session
   } catch (e) {
     if (unavailable(e)) {
       set({ kind: "unavailable", wallet, error: (e as Error).message });
@@ -70,7 +70,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(s);
 }
 
-/** 서버가 만든 문장(nonce 포함)에 지갑으로 서명해 로그인한다 */
+/** Signs the server-built message (with nonce) with the wallet to sign in */
 export async function signIn(wallet: string, signMessage: ((m: Uint8Array) => Promise<Uint8Array>) | undefined): Promise<AuthStatus> {
   if (!signMessage) {
     set({ kind: "needs-signature", wallet, error: "This wallet cannot sign messages. Try another wallet." });

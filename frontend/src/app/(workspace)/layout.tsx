@@ -1,15 +1,15 @@
-// S2~S16 공통 레이아웃 (사이드바 + 상단 바). ★ 공유 (C·D 합의 후 변경)
+// Shared layout for S2–S16 (sidebar + top bar). ★ Shared (change only after C and D agree)
 import { Suspense } from "react";
 
 import { AppShell } from "@/components/shell/AppShell";
 
-// 목업 단계라 각 page.tsx에서 `export const instant = false`로 instant navigation 검사를 끈다 (frontend/CLAUDE.md).
-// 레이아웃에만 두면 하위 page 검사는 꺼지지 않는다.
+// Each page.tsx sets `export const instant = false` to skip the instant navigation check (frontend/CLAUDE.md).
+// Setting it only on the layout does not turn the check off for child pages.
 
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   return (
     <AppShell>
-      {/* 동적 라우트의 useParams가 prerender를 막지 않게 Suspense로 감싼다 (Cache Components) */}
+      {/* Wrapped in Suspense so useParams in dynamic routes does not block prerendering (Cache Components) */}
       <Suspense fallback={<p className="mt-12 text-center text-ink-muted">Loading…</p>}>{children}</Suspense>
     </AppShell>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-// S7 / Team agreement editor. 태스크·포인트(합계 100)·담당자를 정하고 서명 요청(S10)을 보낸다. 소유자: D
+// S7 / Team agreement editor. Set tasks, points (total 100) and assignees, then send the signature request (S10). Owner: D
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";

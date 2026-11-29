@@ -1,4 +1,4 @@
-// POST /api/projects/:id/tasks/:taskId/reviews {submissionId, decision, reason} → 검토 사유 (review_task와 함께). 소유자: C
+// POST /api/projects/:id/tasks/:taskId/reviews {submissionId, decision, reason} → review reason (sent with review_task). Owner: C
 import { badRequest, handle, json, readJson, requireDb, requireSession, str, uuid } from "@/server/http";
 import { readProject, readTask } from "@/server/chain";
 import { createReview, projectPdaOf, syncTarget } from "@/server/repo";
@@ -9,7 +9,7 @@ export const POST = handle(async (req: Request, ctx: Ctx) => {
   const s = await requireSession();
   requireDb();
   const { id, taskId } = await ctx.params;
-  // 검토는 온체인 멤버만, 담당자 본인은 불가 (금전 관련 권한은 온체인 기준)
+  // Only on-chain members can review, never the assignee (money-related permissions follow the chain)
   const task = await syncTarget("task", uuid(taskId, "taskId"));
   if (task.project_id !== uuid(id, "id")) throw badRequest("Task does not belong to this project.");
   const [onchainProject, onchainTask] = await Promise.all([readProject(await projectPdaOf(task.project_id as string)), task.task_pda ? readTask(task.task_pda as string) : null]);

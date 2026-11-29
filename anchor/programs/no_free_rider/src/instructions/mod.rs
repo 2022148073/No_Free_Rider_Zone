@@ -1,4 +1,4 @@
-// ★ 공유 파일. 새 instruction 파일을 추가할 때만 수정한다.
+// ★ Shared file. Edit only when adding a new instruction file.
 
 pub mod agreement;
 pub mod cancel;

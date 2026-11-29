@@ -1,6 +1,6 @@
 "use client";
 
-// S2 / My Projects. 내 프로젝트 카드·초대 배너·개요. 소유자: C
+// S2 / My Projects. Project cards, invitation banner and overview. Owner: C
 
 import Link from "next/link";
 import { useState } from "react";

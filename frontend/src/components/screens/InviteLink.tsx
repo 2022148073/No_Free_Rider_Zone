@@ -1,7 +1,7 @@
 "use client";
 
-// 초대 링크 랜딩 (서비스 모드). 서버에서 초대를 확인해 보여 주고, 참여하면 오프체인 멤버로 추가한 뒤 대기실(S5)로 간다. 소유자: C
-// 온체인 참여(보증금 입금)는 별도 트랜잭션이며 아직 연결되지 않았다.
+// Invite link landing (service mode). Shows the invitation from the server; joining adds you as an off-chain member and goes to the waiting room (S5). Owner: C
+// Joining on-chain (the deposit) is a separate transaction made from the waiting room.
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -39,7 +39,7 @@ export function InviteLink() {
   if (!isServiceSession(state)) {
     return (
       <Box title="Connect your wallet to join">
-        <p className="text-sm text-ink-muted">Invitation links need a connected wallet. The demo wallet only shows sample projects.</p>
+        <p className="text-sm text-ink-muted">Invitation links need a connected wallet. Guest mode only shows sample projects.</p>
         <Link href={routes.projects} className={cn(btn.secondary, "mt-5")}>
           Back to My Projects
         </Link>

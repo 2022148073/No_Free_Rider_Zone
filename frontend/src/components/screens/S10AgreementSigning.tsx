@@ -1,6 +1,6 @@
 "use client";
 
-// S10 / Agreement signing. 전원이 서명하면 프로젝트가 시작된다 → S11. 변경 요청은 S7로 되돌린다. 소유자: D
+// S10 / Agreement signing. The project starts when everyone signs → S11. Requesting changes returns to S7. Owner: D
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -148,7 +148,7 @@ function Signing({ project: p }: { project: Project }) {
         <DialogTitle id="sign-title">Agree and sign</DialogTitle>
         <p className="text-sm leading-relaxed text-ink-muted">Confirm that you agree to the assigned tasks, points, completion criteria, and deposit rules.</p>
         <p className="mt-3 text-xs text-ink-dim">
-          {isServiceSession() ? "Your wallet will ask you to approve the sign_agreement transaction." : "Mock mode · no wallet signature or blockchain transaction is sent."}
+          {isServiceSession() ? "Your wallet will ask you to approve the sign_agreement transaction." : "Confirm to record your signature."}
         </p>
         <div className="mt-5 flex justify-end gap-2.5">
           <button type="button" className={btn.secondary} onClick={() => setSignOpen(false)}>

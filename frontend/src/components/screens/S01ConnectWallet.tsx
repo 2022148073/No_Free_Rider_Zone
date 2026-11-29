@@ -1,9 +1,9 @@
 "use client";
 
-// S1 / Connect wallet. 실제 Solana 지갑(Wallet Standard)으로 연결한 뒤 S2로 이동한다. 소유자: C
-// - "Connect wallet": 지갑 선택 모달 → 지갑에서 승인 → 연결된 주소로 세션 시작
-// - "Explore with a demo wallet": 지갑 없이 목업 세션 (NEXT_PUBLIC_DEMO_WALLET=false면 숨김)
-// 화면 데이터는 아직 목업이라, 어떤 지갑으로 연결해도 데이터상 "나"는 시드의 Minji다 (frontend/CLAUDE.md).
+// S1 / Connect wallet. Connect a real Solana wallet (Wallet Standard), then go to S2. Owner: C
+// - "Connect wallet": wallet picker → approve in the wallet → session starts with the connected address
+// - "Explore without a wallet": guest session with sample data (hidden when NEXT_PUBLIC_DEMO_WALLET=false)
+// With NEXT_PUBLIC_USE_MOCK=false, a real wallet uses the server and the on-chain program (frontend/CLAUDE.md).
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -14,7 +14,7 @@ import { Icon } from "@/components/ui/Icon";
 import { actions, routes, shortWallet, useDemo } from "@/lib/app";
 import { DEMO_WALLET_ENABLED, useWalletConnection } from "@/lib/solana";
 
-/** 연결 후 갈 곳. 초대 링크(?next=/invite/...)로 왔으면 그리로 돌아간다 */
+/** Where to go after connecting. Returns to the invite link if the user came from one (?next=/invite/...) */
 function afterConnect(): string {
   const next = new URLSearchParams(window.location.search).get("next");
   return next && /^\/invite\/[\w-]+$/.test(next) ? next : routes.projects;
@@ -24,10 +24,10 @@ export function S01ConnectWallet() {
   const router = useRouter();
   const state = useDemo();
   const wallet = useWalletConnection();
-  /** 이 화면에서 "Connect wallet"을 눌렀는지. 눌렀을 때만 연결 완료 후 자동 이동한다 */
+  /** Whether "Connect wallet" was pressed on this screen. Only then navigate automatically after connecting */
   const [pending, setPending] = useState(false);
 
-  // 모달에서 지갑을 고르고 승인하면 연결된 주소로 세션을 시작한다
+  // When a wallet is picked and approved in the modal, start the session with the connected address
   useEffect(() => {
     if (!pending || !wallet.connected || !wallet.address) return;
     actions.connect(wallet.address);
@@ -80,7 +80,7 @@ export function S01ConnectWallet() {
             disabled={!state}
             className="mt-5 text-xs font-medium text-brand-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-light disabled:opacity-45"
           >
-            Explore with a demo wallet
+            Explore without a wallet
           </button>
         )}
       </section>
