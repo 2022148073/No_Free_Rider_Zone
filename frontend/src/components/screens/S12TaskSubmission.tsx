@@ -88,7 +88,7 @@ function SubmissionForm({ project: p, task: t, onDone }: { project: Project; tas
 
   const pick = (f: File | undefined) => {
     if (!f) return;
-    if (isServiceSession() && f.size > 5 * 1024 * 1024) return setError("Files must be 5 MB or smaller.");
+    if (isServiceSession() && f.size > 4 * 1024 * 1024) return setError("Files must be 4 MB or smaller.");
     setFileName(f.name);
     setFile(f);
     setError(null);
@@ -174,7 +174,7 @@ function SubmissionForm({ project: p, task: t, onDone }: { project: Project; tas
             </button>
           </div>
         )}
-        <p className="mt-1.5 text-[11px] text-ink-dim">Files up to 5 MB.</p>
+        <p className="mt-1.5 text-[11px] text-ink-dim">Files up to 4 MB.</p>
       </div>
       <div>
         <label htmlFor="evidence-note" className={label}>
