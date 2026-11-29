@@ -43,6 +43,9 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // 서비스 모드 시연용 시간 (분). 실제 온체인 시간 검증을 그대로 받는다
+  const [demo, setDemo] = useState(false);
+  const [demoMin, setDemoMin] = useState({ deposit: "2", deadline: "5", cleanup: "1" });
 
   const depositLamports = service ? parseSolDeposit(deposit) : null;
   /** 표시·요약용 (서비스 모드는 lamports를 number로: 표시 전용) */
@@ -54,7 +57,14 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
     if (service && depositLamports === null) return setError("Enter a deposit of at least 0.01 SOL (up to 9 decimals).");
     if (!service && (depositUnits === null || depositUnits < 10_000)) return setError("Enter a deposit of at least 0.01 USDC (up to 2 decimals).");
     if (depositUnits === null) return;
-    const input = { name, description, depositUnits, depositLamports: depositLamports ?? undefined, teamSize: size, deadlineDays, depositWindowHours: windowHours };
+    let demoTiming: { depositSecs: number; deadlineSecs: number; cleanupSecs: number } | undefined;
+    if (service && demo) {
+      const [d, w, c] = [demoMin.deposit, demoMin.deadline, demoMin.cleanup].map((v) => (/^\d{1,4}$/.test(v.trim()) ? Number(v) * 60 : NaN));
+      if (![d, w, c].every((x) => x >= 60)) return setError("Demo times must be whole minutes (1 or more).");
+      if (d > w) return setError("The deposit window must end before (or with) the work deadline.");
+      demoTiming = { depositSecs: d, deadlineSecs: w, cleanupSecs: c };
+    }
+    const input = { name, description, depositUnits, depositLamports: depositLamports ?? undefined, demoTiming, teamSize: size, deadlineDays, depositWindowHours: windowHours };
     if (!isServiceSession()) {
       const project = actions.createProject(input);
       onCreated({ project, link: `https://nofreerider.zone/join/${project.inviteCode}` });
@@ -146,6 +156,35 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
                   ))}
                 </select>
               </div>
+              {service && (
+                <div className="col-span-2 rounded-lg border border-dashed border-line-strong p-3">
+                  <label className="flex items-center gap-2 text-[13px] font-semibold">
+                    <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} />
+                    Demo timing (minutes)
+                  </label>
+                  {demo && (
+                    <div className="mt-3 grid grid-cols-3 gap-3 max-[680px]:grid-cols-1">
+                      {(
+                        [
+                          ["deposit", "Deposit window"],
+                          ["deadline", "Work deadline"],
+                          ["cleanup", "Cleanup period"],
+                        ] as const
+                      ).map(([k, text]) => (
+                        <div key={k}>
+                          <label htmlFor={`demo-${k}`} className={label}>
+                            {text}
+                          </label>
+                          <input id={`demo-${k}`} inputMode="numeric" value={demoMin[k]} onChange={(e) => setDemoMin({ ...demoMin, [k]: e.target.value })} className={cn(input, "bg-panel")} />
+                        </div>
+                      ))}
+                      <p className="col-span-3 text-[11px] text-ink-dim max-[680px]:col-span-1">
+                        Replaces the deadline and deposit window above. Real on-chain time checks still apply — e.g. 2 people, 0.01 SOL, 2 / 5 / 1 minutes.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="col-span-2">
                 <label htmlFor="description" className={label}>
                   Description (optional)

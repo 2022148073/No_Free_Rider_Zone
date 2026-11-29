@@ -66,4 +66,6 @@ pub enum NfrError {
     AccountMismatch,
     #[msg("Math overflow")]
     MathOverflow,
+    #[msg("Project cannot be cancelled: it has started or its deadline has not passed")]
+    NotCancellable,
 }

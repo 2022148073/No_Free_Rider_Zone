@@ -14,7 +14,7 @@ pub mod vault;
 pub use instructions::*;
 
 // 뼈대용 임시 ID. D가 배포 키페어를 만든 뒤 `anchor keys sync`로 갱신한다.
-declare_id!("JCLEuVdKYJhWCgpbRYhN1NLpKaJvFdZRi5zxM5Ma7KGp");
+declare_id!("2JH4JB1CAhBg664KYX74HMwJpjK8sUsaTU3Rvy52tthK");
 
 #[program]
 pub mod no_free_rider {
@@ -96,5 +96,15 @@ pub mod no_free_rider {
 
     pub fn claim_settlement(ctx: Context<ClaimSettlement>) -> Result<()> {
         instructions::settle::claim_settlement(ctx)
+    }
+
+    // ---------- 시작 전 취소·보증금 반환 ----------
+
+    pub fn cancel_project(ctx: Context<ProjectClock>) -> Result<()> {
+        instructions::cancel::cancel_project(ctx)
+    }
+
+    pub fn withdraw_deposit(ctx: Context<ClaimSettlement>) -> Result<()> {
+        instructions::cancel::withdraw_deposit(ctx)
     }
 }

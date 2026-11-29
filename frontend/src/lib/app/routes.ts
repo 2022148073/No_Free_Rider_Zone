@@ -37,6 +37,8 @@ export function projectHome(p: Project): string {
       return routes.cleanup(p.id);
     case "settled":
       return routes.settlement(p.id);
+    case "cancelled":
+      return routes.waiting(p.id); // S5에서 보증금 반환
   }
 }
 

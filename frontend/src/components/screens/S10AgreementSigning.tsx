@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { CancelNotice } from "@/components/project/CancelNotice";
 import { Breadcrumb, ProjectGate } from "@/components/project/ProjectGate";
 import { DemoBar } from "@/components/ui/Badges";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
@@ -37,6 +38,7 @@ function Signing({ project: p }: { project: Project }) {
   return (
     <section aria-labelledby="signing-title">
       <Breadcrumb project={p} />
+      <CancelNotice project={p} />
       <h2 id="signing-title" className="mb-[22px] text-[28px] font-bold tracking-tight">
         Agreement signing
       </h2>

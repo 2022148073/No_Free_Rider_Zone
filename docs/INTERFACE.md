@@ -39,6 +39,7 @@ IDL에는 PDA seed가 들어 있지 않으므로 클라이언트가 직접 계�
 ## 상태 흐름
 
 `Recruiting → Agreement → Signing → Active → Cleanup → Settled` (Signing → Agreement: 변경 요청)
+시작 전 취소: `Recruiting | Agreement | Signing → Cancelled` (마감 조건이 지났을 때만, 아래 `cancel_project`)
 태스크: `Todo → InReview → Done` (반려 시 `InReview → Todo`)
 
 ## Instructions
@@ -60,13 +61,16 @@ IDL에는 PDA seed가 들어 있지 않으므로 클라이언트가 직접 계�
 | `take_over_task` | – | member ✍, project, task ✎ | Cleanup, `now < cleanup_ends_at`, task Todo, 남의 태스크 | 멤버 |
 | `settle_project` | – | caller ✍, project ✎ | Cleanup, `now ≥ cleanup_ends_at` → Settled | 누구나 |
 | `claim_settlement` | – | member ✍✎, project ✎ | Settled, 미수령, 수령 대상 | 멤버 (본인 지갑) |
+| `cancel_project` | – | caller ✍, project ✎ | 시작 전(Recruiting·Agreement·Signing)이고 ① 정원 미달로 `now > deposit_deadline` 또는 ② `now ≥ deadline` → Cancelled | 누구나 (팀장 응답 불필요) |
+| `withdraw_deposit` | – | member ✍✎, project ✎ | Cancelled, 미반환 | 예치한 멤버 (본인 지갑, 1회) |
 
 **작업 창** (제출·검토 가능): Active이면 `now < deadline`, Cleanup이면 `now < cleanup_ends_at`.
 
 **동작 상세**
 
 - `create_project`: 팀장이 `members[0]`이 되고 보증금을 즉시 예치한다. `team_size` 2~6, `cleanup_period` 1초~30일.
-- `lock_members`: `pool = Σ deposited`(= 1인 보증금 × 인원)로 고정한다. 금고 잔액 ≥ rent 최소액 + pool인지 확인한다. 정원 미달 시 입금 마감 후 환불은 **미구현**(아래 "미구현").
+- `lock_members`: `pool = Σ deposited`(= 1인 보증금 × 인원)로 고정한다. 금고 잔액 ≥ rent 최소액 + pool인지 확인한다. 정원 미달·합의 미완료로 마감이 지나면 `cancel_project` → `withdraw_deposit`으로 반환한다.
+- `cancel_project` / `withdraw_deposit`: Recruiting에서는 풀이 아직 고정되지 않았으므로 취소 시 `pool = Σ deposited`로 고정한다. 반환은 `vault::pay_out`(paid_out ≤ pool, rent 최소액 보존)으로 `deposited`만큼, `members[i].claimed`로 1회만, `refunded`에 기록한다. Active 이후는 마감이 지나도 취소할 수 없다. 취소 후에는 모든 instruction이 상태 검사로 막힌다 (합의 단계에서 만든 태스크 계정의 rent는 남는다).
 - `create_task` / `update_task` / `remove_task`: 멤버별 `points`·`task_count`와 프로젝트 `total_points`·`live_tasks`를 갱신한다. `points` 1~100. 태스크 계정 rent는 만든 사람(`payer`)이 내고 삭제 시 돌려받는다.
 - `propose_agreement`: `agreement_hash`를 기록하고 `agreement_version += 1`, 모든 서명을 지운다. **Signing부터 태스크(담당자·포인트·내용 해시)는 바뀌지 않는다.**
 - `sign_agreement`: 제출한 해시가 제안된 해시와 같아야 한다 → 모두가 같은 합의서에 서명했음을 보장. 마지막 서명에서 Active로 넘어간다 (`ProjectStarted`).
@@ -187,12 +191,14 @@ pub enum TaskStatus { Todo, InReview, Done }
 | `TaskTakenOver` | `project, task, from, to` |
 | `ProjectSettled` | `project, settlement_pool, recipients, settle_all` |
 | `SettlementClaimed` | `project, member, amount` |
+| `ProjectCancelled` | `project, pool` |
+| `DepositWithdrawn` | `project, member, amount` |
 
 ## 에러 (`errors.rs`, `NfrError`, 6000부터)
 
-`InvalidTeamSize`, `DepositTooSmall`, `InvalidDeadline`, `InvalidCleanupPeriod`, `InvalidStatus`, `InvalidTaskStatus`, `NotLeader`, `NotMember`, `AlreadyMember`, `ProjectFull`, `DepositWindowClosed`, `TeamNotFull`, `TooManyTasks`, `PointsOutOfRange`, `PointsTotalNot100`, `MemberWithoutTask`, `AgreementHashMismatch`, `AlreadySigned`, `NotAssignee`, `SelfReview`, `AlreadyVoted`, `OutsideWorkWindow`, `DeadlineNotReached`, `CleanupNotEnded`, `NotTakeable`, `AlreadyClaimed`, `NothingToClaim`, `PayoutExceedsPool`, `VaultBelowRent`, `AccountMismatch`, `MathOverflow`
+`InvalidTeamSize`, `DepositTooSmall`, `InvalidDeadline`, `InvalidCleanupPeriod`, `InvalidStatus`, `InvalidTaskStatus`, `NotLeader`, `NotMember`, `AlreadyMember`, `ProjectFull`, `DepositWindowClosed`, `TeamNotFull`, `TooManyTasks`, `PointsOutOfRange`, `PointsTotalNot100`, `MemberWithoutTask`, `AgreementHashMismatch`, `AlreadySigned`, `NotAssignee`, `SelfReview`, `AlreadyVoted`, `OutsideWorkWindow`, `DeadlineNotReached`, `CleanupNotEnded`, `NotTakeable`, `AlreadyClaimed`, `NothingToClaim`, `PayoutExceedsPool`, `VaultBelowRent`, `AccountMismatch`, `MathOverflow`, `NotCancellable`
 
-(순서대로 6000~6030. 사용자 문구는 `frontend/src/lib/solana/errors.ts`.)
+(순서대로 6000~6031. 사용자 문구는 `frontend/src/lib/solana/errors.ts`.)
 
 ## 프런트 목업과의 차이
 
@@ -204,11 +210,10 @@ pub enum TaskStatus { Todo, InReview, Done }
 | ready / progress | 별도 상태 | `Todo` 하나 ("Start task"는 오프체인 표시) |
 | 반려 | 사유 저장 | 횟수만, 사유는 오프체인 |
 | 정리 기간 | 2일 고정 | 생성 시 `cleanup_period`로 지정 |
-| 정원 미달 취소·환불 | 문구만 있음 | 미구현 |
+| 정원 미달 취소·환불 | 문구만 있음 | `cancel_project` + `withdraw_deposit` (서비스 모드 S5·S7·S10 버튼) |
 
 ## 미구현
 
-- 입금 마감까지 정원이 차지 않은 프로젝트의 취소·환불 (지금은 금고에 남는다)
 - 정산 후 프로젝트·태스크 계정 닫기 (rent 회수)
 
 ## 변경 이력
@@ -217,3 +222,4 @@ pub enum TaskStatus { Todo, InReview, Done }
 |---|---|---|
 | v0.1 | 2026-11-24 | 최초 작성 (뼈대) |
 | v0.2 | 2026-11-29 | 프런트 목업 규칙 기준으로 재설계: 포인트(합 100), 전원 서명, 2/3 승인, 정리 기간·인수, 완료자 정산. SOL 보증금. 해시 연결. |
+| v0.3 | 2026-11-29 | 시작 전 취소·보증금 반환(`cancel_project`, `withdraw_deposit`, `Cancelled` 상태 추가 — enum 맨 뒤라 기존 계정 호환), `NotCancellable` 에러, 이벤트 2개. Program ID `2JH4JB1CAhBg664KYX74HMwJpjK8sUsaTU3Rvy52tthK`. |

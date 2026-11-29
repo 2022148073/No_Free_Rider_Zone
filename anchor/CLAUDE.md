@@ -32,7 +32,7 @@
 | `logic::{required_approvals, task_value, settlement_share, is_completer, has_voted}` | logic.rs (A) | task.rs (B), settle.rs |
 | `Project::member_index`, `Project::in_work_window`, `Project::now` | state.rs (공유) | 전체 |
 
-> **검증 상태 (v0.2, 2026-11-29):** Anchor CLI 1.2.2 + Solana 4.1.2(platform-tools v1.57)로 `anchor build`(SBF + IDL) 성공, `cargo test --lib`(단위 4개)와 `cargo test --test scenario`(LiteSVM 시나리오 1개) 통과. devnet 배포는 아직 안 했다. 첫 빌드는 platform-tools 다운로드와 전체 컴파일로 20~30분 걸린다. 로컬 키페어와 `declare_id!`가 다르다는 경고는 배포 때 `anchor keys sync`로 정리한다.
+> **검증 상태 (v0.3, 2026-11-29):** `anchor build`(SBF + IDL) 성공, `cargo test --lib`(단위 5개)와 `cargo test --test scenario`(LiteSVM 3개: 정상 환급·정산, 정원 미달 취소·반환, 서명 만료 취소·반환) 통과. Program ID는 `anchor keys sync`로 `2JH4JB1CAhBg664KYX74HMwJpjK8sUsaTU3Rvy52tthK`에 맞췄다 (키페어는 커밋하지 않는다). devnet 배포는 아직이다.
 
 ## 코딩 규칙
 

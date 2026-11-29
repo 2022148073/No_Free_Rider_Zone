@@ -37,6 +37,8 @@ export const NFRZ_API_METHODS = [
   "takeOverTask",
   "settleProject",
   "claimSettlement",
+  "cancelProject",
+  "withdrawDeposit",
 ] as const satisfies readonly (keyof NfrzApi)[];
 
 /** 모든 메서드가 `message`로 실패하는 API (목업용) */
@@ -179,6 +181,8 @@ export const build = {
   takeOverTask: (p: P, member: PublicKey, project: PublicKey, task: PublicKey) => p.methods.takeOverTask().accountsPartial({ member, project, task }).instruction(),
   settleProject: (p: P, caller: PublicKey, project: PublicKey) => p.methods.settleProject().accountsPartial({ caller, project }).instruction(),
   claimSettlement: (p: P, member: PublicKey, project: PublicKey) => p.methods.claimSettlement().accountsPartial({ member, project }).instruction(),
+  cancelProject: (p: P, caller: PublicKey, project: PublicKey) => p.methods.cancelProject().accountsPartial({ caller, project }).instruction(),
+  withdrawDeposit: (p: P, member: PublicKey, project: PublicKey) => p.methods.withdrawDeposit().accountsPartial({ member, project }).instruction(),
 };
 
 // ---------- 전송 ----------
@@ -304,5 +308,11 @@ export function createProgramApi(connection: Connection, wallet: AnchorWallet | 
     },
     settleProject: (project) => run(build.settleProject(program, me(), pk(project))),
     claimSettlement: (project) => run(build.claimSettlement(program, me(), pk(project))),
+    cancelProject: (project) => run(build.cancelProject(program, me(), pk(project))),
+    async withdrawDeposit(project, cancelFirst = false) {
+      const ixs = [await build.withdrawDeposit(program, me(), pk(project))];
+      if (cancelFirst) ixs.unshift(await build.cancelProject(program, me(), pk(project)));
+      return send(connection, wallet, ixs);
+    },
   };
 }

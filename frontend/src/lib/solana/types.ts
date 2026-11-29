@@ -17,7 +17,8 @@ export const NFR_LIMITS = {
 export type Hash32 = string;
 
 /** Recruiting(S5) → Agreement(S7) → Signing(S10) → Active(S11) → Cleanup(S14) → Settled(S15) */
-export type ProjectStatus = "Recruiting" | "Agreement" | "Signing" | "Active" | "Cleanup" | "Settled";
+/** Cancelled: 시작 전 마감 조건이 지나 취소됨 → 예치자가 withdraw_deposit으로 반환 */
+export type ProjectStatus = "Recruiting" | "Agreement" | "Signing" | "Active" | "Cleanup" | "Settled" | "Cancelled";
 /** Todo = 프런트의 ready/progress */
 export type TaskStatus = "Todo" | "InReview" | "Done";
 
@@ -126,7 +127,8 @@ export type NfrErrorName =
   | "PayoutExceedsPool"
   | "VaultBelowRent"
   | "AccountMismatch"
-  | "MathOverflow";
+  | "MathOverflow"
+  | "NotCancellable";
 
 /** 프런트 전용 에러 코드 (프로그램 밖에서 발생) */
 /** TxFailed: 실행 실패(프로그램 오류 외) · TxTimeout: 보냈지만 확인되지 않음(signature 있음, 다시 보내지 말고 상태를 확인) */
@@ -189,4 +191,10 @@ export interface NfrzApi {
   takeOverTask(taskAddress: string): Promise<string>;
   settleProject(projectAddress: string): Promise<string>;
   claimSettlement(projectAddress: string): Promise<string>;
+
+  // ---------- 시작 전 취소·보증금 반환 ----------
+  /** 누구나. 시작 전이고 마감 조건이 지났을 때만 */
+  cancelProject(projectAddress: string): Promise<string>;
+  /** 본인 보증금 반환 (1회). cancelFirst면 같은 트랜잭션에서 먼저 cancel_project */
+  withdrawDeposit(projectAddress: string, cancelFirst?: boolean): Promise<string>;
 }

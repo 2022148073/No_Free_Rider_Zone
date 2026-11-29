@@ -80,6 +80,8 @@ pub enum ProjectStatus {
     Active,
     Cleanup,
     Settled,
+    /// 시작 전에 마감 조건이 지나 취소됨. 예치자가 withdraw_deposit으로 자기 보증금을 돌려받는다 (맨 뒤에 추가: 기존 계정 호환)
+    Cancelled,
 }
 
 #[account]

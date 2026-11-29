@@ -84,4 +84,4 @@ stateDiagram-v2
 | 상태·시간 우회 | 모든 instruction이 상태를 확인. 입금 마감, 작업 마감, 정리 종료 시각을 `Clock`으로 검사 |
 | 정수 오버플로 | 금액·포인트 연산은 `checked_*`, 태스크 금액은 u128로 계산 |
 | 팀원 담합으로 일 없이 승인 | 범위 밖 (온체인에서 결과물 품질 판정 불가). `submission_hash`와 승인 기록이 공개로 남는다 |
-| 정원 미달로 보증금이 묶임 | **미구현** — 취소·환불 instruction 필요 (INTERFACE.md "미구현") |
+| 정원 미달·합의 미완료로 보증금이 묶임 | 시작 전 마감이 지나면 누구나 `cancel_project`, 예치자가 `withdraw_deposit`으로 본인 예치액만 1회 반환 (pay_out 상한·rent 보존) |

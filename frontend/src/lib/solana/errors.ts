@@ -49,6 +49,7 @@ const MESSAGES: Record<NfrzErrorCode, string> = {
   VaultBelowRent: "The project vault balance is too low.",
   AccountMismatch: "Account mismatch.",
   MathOverflow: "Amount calculation error.",
+  NotCancellable: "This project can't be cancelled: it has started or its deadline hasn't passed.",
   WalletNotConnected: "Connect your wallet first.",
   UserRejected: "The request was rejected in your wallet.",
   TxFailed: "The transaction failed on-chain.",

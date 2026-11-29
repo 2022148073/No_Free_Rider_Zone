@@ -5,7 +5,7 @@
  * IDL can be found at `target/idl/no_free_rider.json`.
  */
 export type NoFreeRider = {
-  "address": "JCLEuVdKYJhWCgpbRYhN1NLpKaJvFdZRi5zxM5Ma7KGp",
+  "address": "2JH4JB1CAhBg664KYX74HMwJpjK8sUsaTU3Rvy52tthK",
   "metadata": {
     "name": "noFreeRider",
     "version": "0.1.0",
@@ -13,6 +13,30 @@ export type NoFreeRider = {
     "description": "No Free Rider Zone: team project deposit escrow"
   },
   "instructions": [
+    {
+      "name": "cancelProject",
+      "discriminator": [
+        104,
+        149,
+        3,
+        136,
+        160,
+        3,
+        13,
+        132
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "project",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
     {
       "name": "claimSettlement",
       "discriminator": [
@@ -593,6 +617,31 @@ export type NoFreeRider = {
           }
         }
       ]
+    },
+    {
+      "name": "withdrawDeposit",
+      "discriminator": [
+        197,
+        59,
+        182,
+        208,
+        73,
+        187,
+        119,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "member",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "project",
+          "writable": true
+        }
+      ],
+      "args": []
     }
   ],
   "accounts": [
@@ -677,6 +726,19 @@ export type NoFreeRider = {
       ]
     },
     {
+      "name": "depositWithdrawn",
+      "discriminator": [
+        152,
+        139,
+        194,
+        204,
+        237,
+        235,
+        26,
+        134
+      ]
+    },
+    {
       "name": "memberJoined",
       "discriminator": [
         156,
@@ -700,6 +762,19 @@ export type NoFreeRider = {
         187,
         153,
         79
+      ]
+    },
+    {
+      "name": "projectCancelled",
+      "discriminator": [
+        243,
+        51,
+        59,
+        74,
+        192,
+        234,
+        193,
+        146
       ]
     },
     {
@@ -975,6 +1050,11 @@ export type NoFreeRider = {
       "code": 6030,
       "name": "mathOverflow",
       "msg": "Math overflow"
+    },
+    {
+      "code": 6031,
+      "name": "notCancellable",
+      "msg": "Project cannot be cancelled: it has started or its deadline has not passed"
     }
   ],
   "types": [
@@ -1056,6 +1136,26 @@ export type NoFreeRider = {
           {
             "name": "cleanupEndsAt",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "depositWithdrawn",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "project",
+            "type": "pubkey"
+          },
+          {
+            "name": "member",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
           }
         ]
       }
@@ -1335,6 +1435,25 @@ export type NoFreeRider = {
       }
     },
     {
+      "name": "projectCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "project",
+            "type": "pubkey"
+          },
+          {
+            "name": "pool",
+            "docs": [
+              "반환할 보증금 총액 (Recruiting이면 취소 시점의 실제 예치 합계로 고정)"
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "projectCreated",
       "type": {
         "kind": "struct",
@@ -1429,6 +1548,9 @@ export type NoFreeRider = {
           },
           {
             "name": "settled"
+          },
+          {
+            "name": "cancelled"
           }
         ]
       }

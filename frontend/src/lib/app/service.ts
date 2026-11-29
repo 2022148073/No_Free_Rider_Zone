@@ -67,6 +67,7 @@ const STATUS: Record<ProjectView["status"], Project["status"]> = {
   Active: "active",
   Cleanup: "cleanup",
   Settled: "settled",
+  Cancelled: "cancelled",
 };
 
 /** 온체인 계정(bigint) → 앱 저장용 요약(문자열 금액) */
@@ -278,7 +279,8 @@ export function buildAiRequest(p: Project, input: DraftInput, now: number): { re
   });
   return {
     req: {
-      project: { name: p.name, description: p.description, brief: input.brief, deadline: toDateInput(p.deadline), today: toDateInput(now) },
+      // AI 검증은 날짜 단위(마감일 > 오늘)다. 시연용처럼 오늘 끝나는 프로젝트는 내일을 계획 마감일로 보낸다 (태스크 마감일 = 오늘)
+      project: { name: p.name, description: p.description, brief: input.brief, deadline: toDateInput(p.deadline) > toDateInput(now) ? toDateInput(p.deadline) : toDateInput(now + 86_400_000), today: toDateInput(now) },
       members,
       count: input.count,
       approach: input.approach,
