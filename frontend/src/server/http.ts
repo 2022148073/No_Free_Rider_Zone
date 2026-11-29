@@ -1,4 +1,4 @@
-// Route Handler 공통: 에러 응답, 인증·DB 요구, 입력 검증 헬퍼. 소유자: C
+// Route Handler helpers: error responses, auth/DB requirements, input validation. Owner: C
 import "server-only";
 
 import { NextResponse } from "next/server";
@@ -9,7 +9,7 @@ import { getSession, sessionConfigured, type Session } from "./auth/session";
 export { HttpError, badRequest, forbidden, notFound, conflict } from "./errors";
 import { HttpError, badRequest } from "./errors";
 
-/** 핸들러를 감싸 HttpError → JSON, 그 밖의 오류 → 500 (내부 메시지는 숨긴다) */
+/** Wraps a handler: HttpError → JSON, anything else → 500 (internal messages hidden) */
 export function handle<C>(fn: (req: Request, ctx: C) => Promise<Response>) {
   return async (req: Request, ctx: C): Promise<Response> => {
     try {
@@ -29,7 +29,7 @@ export function requireDb() {
   if (!dbConfigured()) throw new HttpError(503, "DB_NOT_CONFIGURED", "The database is not configured on this server.");
 }
 
-/** 로그인한 지갑. 클라이언트가 보낸 주소가 아니라 서명 검증으로 발급한 세션에서만 얻는다 */
+/** Signed-in wallet. Comes only from the session issued after signature verification, never from a client-sent address */
 export async function requireSession(): Promise<Session> {
   if (!sessionConfigured()) throw new HttpError(503, "AUTH_NOT_CONFIGURED", "SESSION_SECRET is not configured on this server.");
   const s = await getSession();
@@ -51,7 +51,7 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
   }
 }
 
-// ---------- 입력 검증 ----------
+// ---------- Input validation ----------
 
 export function str(v: unknown, field: string, { min = 0, max }: { min?: number; max: number }): string {
   if (typeof v !== "string") throw badRequest(`${field} must be a string.`);

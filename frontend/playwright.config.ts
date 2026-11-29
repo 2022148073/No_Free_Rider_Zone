@@ -1,6 +1,6 @@
-// e2e: 목업 모드로 S1 → S16 화면 흐름을 실제 브라우저에서 클릭해 검증한다 (실제 지갑·체인 없음).
-// 실행: pnpm test:e2e  (처음 1회 `pnpm exec playwright install chromium`)
-// 이미 띄운 서버로 돌리려면: E2E_BASE_URL=http://localhost:3000 pnpm test:e2e e2e/wallet-connect.spec.ts
+// e2e: clicks through the S1 → S16 screens in guest mode in a real browser (no real wallet or chain).
+// Run: pnpm test:e2e  (first time: `pnpm exec playwright install chromium`)
+// Against an already running server: E2E_BASE_URL=http://localhost:3000 pnpm test:e2e e2e/wallet-connect.spec.ts
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 3100;

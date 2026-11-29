@@ -1,6 +1,6 @@
 "use client";
 
-// S12·S13 모달 뒤에 깔리는 보드: 진행 중이면 S11, 정리 기간이면 S14. 소유자: D
+// Board behind the S12 and S13 modals: S11 while active, S14 during cleanup. Owner: D
 
 import { useParams } from "next/navigation";
 

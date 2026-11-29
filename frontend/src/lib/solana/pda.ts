@@ -1,4 +1,4 @@
-// PDA 주소 계산. INTERFACE.md "PDA"와 1:1. 소유자: C
+// PDA derivation. Matches INTERFACE.md "PDA". Owner: C
 
 import { PublicKey } from "@solana/web3.js";
 

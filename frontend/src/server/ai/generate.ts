@@ -1,5 +1,5 @@
-// AI 초안 생성: 호출 → 검증 → (실패 시 1회 재요청) → 검증된 결과만 반환. 목업 결과로 대체하지 않는다. 소유자: C
-// 요청은 최대 2회(첫 요청 + 재요청 1회), 전체 소요 시간은 TOTAL_BUDGET_MS 안으로 제한한다.
+// AI draft generation: call → validate → (retry once on failure) → return only validated results. Never replaced with a template. Owner: C
+// At most 2 requests (first + one retry); total time is capped at MAX_TOTAL_MS.
 import "server-only";
 
 import type { AiDraftRequest, AiDraftResponse } from "./contract";
@@ -7,9 +7,9 @@ import { buildRepairPrompt, buildUserPrompt, draftSchema, SYSTEM_PROMPT } from "
 import { AiError, aiConfig, callChatJson, type ChatTurn } from "./provider";
 import { validateDraftTasks } from "./validate";
 
-/** 라우트 maxDuration(150초)보다 짧게 */
+/** Shorter than the route's maxDuration (150 s) */
 const MAX_TOTAL_MS = 140_000;
-/** 남은 시간이 이보다 적으면 재요청하지 않는다 */
+/** Do not retry with less time than this left */
 const MIN_ATTEMPT_MS = 5_000;
 
 function tasksOf(json: unknown): unknown {
@@ -26,7 +26,7 @@ export async function generateAiDraft(req: AiDraftRequest): Promise<AiDraftRespo
     return ms;
   };
 
-  // 1차 요청. 빈 응답·잘림·JSON 아님이면 재요청으로 넘어간다 (HTTP·키·타임아웃 오류는 바로 실패)
+  // First request. Empty, truncated or non-JSON answers go to the retry (HTTP, key and timeout errors fail immediately)
   let retry: ChatTurn[];
   try {
     const first = await callChatJson(SYSTEM_PROMPT, [{ role: "user", content: userPrompt }], schema, remaining());
@@ -42,7 +42,7 @@ export async function generateAiDraft(req: AiDraftRequest): Promise<AiDraftRespo
     retry = [{ role: "user", content: `${userPrompt}\n\nYour previous reply could not be used (${e.message}). Reply with the JSON object only and keep descriptions short.` }];
   }
 
-  // 재요청 1회
+  // One retry
   const second = await callChatJson(SYSTEM_PROMPT, retry, schema, remaining());
   const rechecked = validateDraftTasks(tasksOf(second.json), req);
   if (rechecked.ok) return { tasks: rechecked.value, model: second.model };

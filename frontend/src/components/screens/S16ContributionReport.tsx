@@ -1,6 +1,6 @@
 "use client";
 
-// S16 / Contribution report. 읽기 전용 기여 보고서 (링크 복사·PDF 저장은 브라우저 인쇄). 소유자: D
+// S16 / Contribution report. Read-only report (copy link; save as PDF via the browser's print). Owner: D
 
 import Link from "next/link";
 import { useState } from "react";
@@ -13,7 +13,7 @@ import { btn, card, cn } from "@/components/ui/styles";
 import { allWorkDone, formatDateTime, memberName, ME, notify, routes, settlementResults, totalPoints, usdc, type Project, type Task } from "@/lib/app";
 
 export function S16ContributionReport() {
-  // 정산 후, 또는 마감 전에 모든 태스크가 승인돼 끝난 경우 (온체인 정산은 마감 후)
+  // After settlement, or once every task is approved before the deadline (on-chain settlement happens after the deadline)
   return (
     <ProjectGate allowed={["settled", "active", "cleanup"]}>
       {(p) =>
@@ -35,7 +35,7 @@ function Report({ project: p }: { project: Project }) {
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
-      notify("Report link copied. This mock link does not grant public access.");
+      notify("Report link copied.");
     } catch {
       notify("Copy unavailable. Copy the address bar URL instead.");
     }
@@ -145,7 +145,6 @@ function Report({ project: p }: { project: Project }) {
             {evidence.submission.url && <p className="break-all text-brand-ink">{evidence.submission.url}</p>}
             {evidence.submission.fileName && <p>📎 {evidence.submission.fileName}</p>}
             {evidence.submission.note && <p>“{evidence.submission.note}”</p>}
-            <p className="mt-2 text-xs text-ink-dim">Mock evidence · links and files are not stored in this prototype.</p>
           </div>
           <div className="mt-5 flex justify-end">
             <button type="button" className={btn.secondary} onClick={() => setEvidence(null)}>

@@ -1,4 +1,4 @@
-// 태스크 제출·검토(2/3 승인 → 포인트 비례 환급)·인수 (S12·S13·S14). 명세: docs/INTERFACE.md
+// Task submit, review (2/3 approval → refund by points) and takeover (S12, S13, S14). Spec: docs/INTERFACE.md
 
 use anchor_lang::prelude::*;
 
@@ -28,7 +28,7 @@ pub struct ReviewTask<'info> {
     pub project: Account<'info, Project>,
     #[account(mut, has_one = project @ NfrError::AccountMismatch)]
     pub task: Account<'info, Task>,
-    /// CHECK: 환급 수령 계정. `task.assignee`와 같아야 한다 → 임의의 지갑으로 환급 불가
+    /// CHECK: account that receives the refund. Must equal `task.assignee` → refunds cannot go to an arbitrary wallet
     #[account(mut, address = task.assignee @ NfrError::AccountMismatch)]
     pub assignee: UncheckedAccount<'info>,
 }
@@ -41,7 +41,7 @@ pub struct TakeOverTask<'info> {
     pub task: Account<'info, Task>,
 }
 
-/// 담당자가 결과물을 제출한다 (Todo → InReview). 진행 중이면 마감 전, 정리 기간이면 정리 종료 전.
+/// The assignee submits the work (Todo → InReview). Before the deadline while active, before the cleanup end during cleanup.
 pub fn submit_task(ctx: Context<SubmitTask>, submission_hash: [u8; 32]) -> Result<()> {
     let p = &ctx.accounts.project;
     let now = Project::now()?;
@@ -58,9 +58,9 @@ pub fn submit_task(ctx: Context<SubmitTask>, submission_hash: [u8; 32]) -> Resul
     Ok(())
 }
 
-/// 담당자를 뺀 멤버가 검토한다. 멤버당 1표.
-/// - 승인: 2/3 기준을 채우면 Done + 포인트 비례 금액을 담당자에게 지급
-/// - 반려: Todo로 되돌리고 승인 기록을 지운다 (사유는 오프체인)
+/// Members other than the assignee review. One vote per member.
+/// - Approve: when the 2/3 threshold is met, Done + pay the points-based amount to the assignee
+/// - Reject: back to Todo and the approvals are cleared (the reason is off-chain)
 pub fn review_task(ctx: Context<ReviewTask>, approve: bool) -> Result<()> {
     let reviewer = ctx.accounts.reviewer.key();
     let now = Project::now()?;
@@ -91,7 +91,7 @@ pub fn review_task(ctx: Context<ReviewTask>, approve: bool) -> Result<()> {
         let a = p.member_index(&t.assignee).ok_or(NfrError::NotMember)?;
         let m = &mut p.members[a];
         m.refunded = m.refunded.checked_add(refunded).ok_or(NfrError::MathOverflow)?;
-        // 원래 담당자가 직접 끝낸 경우만 "완료" 포인트로 센다 (인수한 태스크는 인수 보상)
+        // Count as "done" points only when the original assignee finished it (a taken-over task pays a takeover reward)
         if t.original_assignee.is_none_or(|o| o == t.assignee) {
             m.done_points = m.done_points.checked_add(t.points).ok_or(NfrError::MathOverflow)?;
         }
@@ -101,7 +101,7 @@ pub fn review_task(ctx: Context<ReviewTask>, approve: bool) -> Result<()> {
     Ok(())
 }
 
-/// 정리 기간에 다른 사람의 미완료(Todo) 태스크를 인수한다. 완료하면 금액은 인수한 사람이 받는다.
+/// Takes over someone else's unfinished (Todo) task during cleanup. On completion the taker receives the amount.
 pub fn take_over_task(ctx: Context<TakeOverTask>) -> Result<()> {
     let member = ctx.accounts.member.key();
     let p = &ctx.accounts.project;

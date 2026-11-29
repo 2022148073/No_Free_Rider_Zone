@@ -1,6 +1,6 @@
 "use client";
 
-// S11 / Project dashboard. 칸반 보드 → 카드 클릭 시 S12(상세·제출) 또는 S13(검토). 마감 처리 후 S14. 소유자: D
+// S11 / Project dashboard. Kanban board → card opens S12 (detail and submission) or S13 (review). After the deadline, S14. Owner: D
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -55,7 +55,7 @@ function Dashboard({ project: p }: { project: Project }) {
       <TeamStrip project={p} />
       <TaskBoard project={p} />
 
-      {/* <p>가 아니라 <div>: AgreementLink가 <dialog>를 그리므로 <p> 안에 둘 수 없다 */}
+      {/* <div>, not <p>: AgreementLink renders a <dialog>, which cannot go inside <p> */}
       <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-dim">
         <Icon name="info" className="size-3.5" />
         <span>Expected refunds assume all assigned work is approved. Confirmed points are recorded after review.</span>
@@ -65,7 +65,7 @@ function Dashboard({ project: p }: { project: Project }) {
       </div>
 
       <div className="mt-5">
-        <DemoBar note="Teammates’ progress is simulated. Fast-forward to the deadline to open the cleanup period.">
+        <DemoBar note="Fast-forward to the deadline to open the cleanup period.">
           <button type="button" className={btn.secondary} onClick={() => setConfirm(true)}>
             Fast-forward to deadline
           </button>

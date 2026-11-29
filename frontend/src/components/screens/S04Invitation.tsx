@@ -1,6 +1,6 @@
 "use client";
 
-// S4 / Notifications · invitation. 초대받은 프로젝트를 확인하고 보증금을 넣어 참여한다 → S5. 소유자: C
+// S4 / Notifications · invitation. Review an invited project and join with a deposit → S5. Owner: C
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -81,7 +81,7 @@ function InvitationCard({ invitation, project: p }: { invitation: Invitation; pr
 
   const join = () => {
     actions.joinProject(p.id);
-    notify(`Joined ${p.name} with a ${usdc(p.depositUnits)} deposit (mock).`);
+    notify(`Joined ${p.name} with a ${usdc(p.depositUnits)} deposit.`);
     router.push(routes.waiting(p.id));
   };
 

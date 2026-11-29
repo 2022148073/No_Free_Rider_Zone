@@ -1,6 +1,6 @@
 "use client";
 
-// S2~S16 공통 틀: 왼쪽 사이드바 + 상단 바. 세션(지갑 연결 또는 데모 지갑)이 없으면 S1로 보낸다. 소유자: C
+// Shared frame for S2–S16: left sidebar + top bar. Without a session (real or guest wallet), redirects to S1. Owner: C
 
 import Image from "next/image";
 import Link from "next/link";
@@ -25,14 +25,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!state || state.wallet) return;
-    // 초대 링크로 들어왔으면 지갑 연결 후 다시 돌아온다
+    // Came from an invite link → return there after connecting the wallet
     const path = window.location.pathname;
     router.replace(path.startsWith("/invite/") ? `${routes.connect}?next=${encodeURIComponent(path)}` : routes.connect);
   }, [state, router]);
 
-  // 실제 지갑 세션 동기화 (데모 지갑 세션은 건드리지 않는다)
-  // - 지갑 앱에서 계정을 바꾸면 세션 주소도 바꾼다
-  // - 지갑 쪽에서 연결을 끊으면(연결됨 → 끊김) 세션을 끝내고 S1로 돌아간다
+  // Real-wallet session sync (guest sessions are left alone)
+  // - Switching accounts in the wallet app switches the session address
+  // - Disconnecting from the wallet side (connected → disconnected) ends the session and returns to S1
   const session = state?.wallet ?? null;
   useEffect(() => {
     if (session && session !== DEMO_WALLET) {
@@ -57,7 +57,7 @@ function ShellBody({ state, wallet, children }: { state: DemoState; wallet: Retu
     void wallet.disconnect();
     if (auth) void signOut();
   };
-  // 서비스 모드: 서버 로그인이 끝난 뒤에 이름을 묻는다 (서버에 이미 이름이 있으면 묻지 않는다)
+  // Service mode: ask for a name only after server sign-in (not asked if the server already has one)
   const askName = needsDisplayName(state) && (!auth || auth.kind === "signed-in" || auth.kind === "unavailable");
 
   return (
@@ -70,14 +70,14 @@ function ShellBody({ state, wallet, children }: { state: DemoState; wallet: Retu
         <main className="min-w-0 flex-1 p-7 max-[1000px]:p-5 max-[680px]:p-4">{children}</main>
       </div>
       <Toaster />
-      {/* 처음 연결한 실제 지갑이면 표시 이름부터 정한다 */}
+      {/* A real wallet connecting for the first time picks a display name first */}
       {auth && (auth.kind === "needs-signature" || auth.kind === "signing") && <SignInDialog status={auth} onDisconnect={disconnect} />}
       {askName && <DisplayNameDialog key={state.wallet} address={state.wallet!} suggested={wallet.accountLabel} onDisconnect={disconnect} />}
     </div>
   );
 }
 
-/** 알림 배지 수 = 받은 초대 + 내 검토가 필요한 태스크 */
+/** Notification badge = invitations received + tasks waiting for my review */
 function notificationCount(state: DemoState): number {
   const reviews = state.projects.flatMap((p) => p.tasks).filter((t) => needsMyReview(t, ME.wallet)).length;
   return state.invitations.length + reviews;
@@ -97,7 +97,7 @@ function Sidebar({ state }: { state: DemoState }) {
 
   return (
     <aside className="sticky top-0 flex h-dvh flex-col overflow-y-auto border-r print:hidden border-line bg-sidebar px-3 pt-[26px] max-[680px]:static max-[680px]:h-auto max-[680px]:overflow-visible max-[680px]:flex-row max-[680px]:items-center max-[680px]:gap-3 max-[680px]:py-3">
-      {/* 로고가 첫 줄, 앱 이름이 다음 줄 (좁은 화면에서는 한 줄로 나란히) */}
+      {/* Logo on the first line, app name below (side by side on narrow screens) */}
       <Link href={routes.projects} className="mx-3 mb-[30px] block max-[680px]:m-0 max-[680px]:flex max-[680px]:items-center max-[680px]:gap-2">
         <Image src="/logo.png" alt="" width={48} height={48} priority className="mb-3.5 size-12 rounded-[11px] max-[680px]:mb-0 max-[680px]:size-7 max-[680px]:rounded-md" />
         <span className="block text-2xl font-bold leading-tight tracking-tight max-[680px]:text-base">
@@ -164,7 +164,7 @@ function Sidebar({ state }: { state: DemoState }) {
                 {sessionName(state)}
               </span>
               <small className="mt-0.5 block text-[11px] text-ink-muted">
-                {state.wallet === DEMO_WALLET ? "Demo wallet" : `Connected · ${wallet.walletName ?? "wallet"}`} · {shortWallet(state.wallet ?? "")}
+                {state.wallet === DEMO_WALLET ? "Guest" : `Connected · ${wallet.walletName ?? "wallet"}`} · {shortWallet(state.wallet ?? "")}
               </small>
             </span>
             <span className="ml-auto text-ink-muted">
@@ -180,11 +180,11 @@ function Sidebar({ state }: { state: DemoState }) {
                   onClick={() => {
                     setMenuOpen(false);
                     actions.reset();
-                    notify("Demo data reset.");
+                    notify("Sample data reset.");
                     router.push(routes.projects);
                   }}
                 >
-                  Reset demo data
+                  Reset sample data
                 </button>
               )}
               <button
@@ -247,7 +247,7 @@ function TopbarFrame({ title, state }: { title: string; state: DemoState }) {
       <h1 className="mr-auto whitespace-nowrap text-xl font-semibold max-[680px]:text-base">{title}</h1>
       <span className="flex items-center gap-2 rounded-md bg-success-soft px-2.5 py-1.5 text-[11px] text-success-ink">
         <span className="size-1.5 rounded-full bg-success" />
-        {isServiceSession(state) ? "Devnet · on-chain" : "Devnet · mock data"}
+        {isServiceSession(state) ? "Devnet · on-chain" : "Sample data"}
       </span>
       <Link href={routes.notifications} aria-label={`${count} notifications`} className="relative grid h-[34px] w-7 place-items-center text-ink-muted max-[680px]:hidden">
         <Icon name="bell" />

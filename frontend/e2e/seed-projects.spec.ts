@@ -1,11 +1,11 @@
-// 시드 프로젝트(단계별 1개)가 My Projects의 "Open project"로 알맞은 화면에 열리는지 확인한다.
+// Checks that each sample project (one per stage) opens the right screen from "Open project" on My Projects.
 import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => window.localStorage.clear());
   await page.reload();
-  await page.getByRole("button", { name: "Explore with a demo wallet" }).click();
+  await page.getByRole("button", { name: "Explore without a wallet" }).click();
   await expect(page).toHaveURL(/\/projects$/);
 });
 

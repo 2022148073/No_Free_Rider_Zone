@@ -1,52 +1,52 @@
-// ★ 공유 파일. docs/INTERFACE.md "계정"과 1:1.
-// 필드 순서·크기를 바꾸면 devnet의 기존 계정을 읽을 수 없다 → PR에 `state-breaking` 표기.
+// ★ Shared file. Matches docs/INTERFACE.md "Accounts".
+// Changing field order or size makes existing devnet accounts unreadable → mark the PR `state-breaking`.
 
 use anchor_lang::prelude::*;
 
 use crate::constants::*;
 use crate::logic;
 
-/// 프로젝트 = 보증금 금고. 예치된 lamports는 이 PDA 계정에 쌓인다 (rent-exempt 최소액 + 미지급 보증금)
+/// Project = deposit vault. Deposited lamports accumulate in this PDA account (rent-exempt minimum + unpaid deposits)
 #[account]
 #[derive(InitSpace)]
 pub struct Project {
     pub leader: Pubkey,
-    /// 생성자가 고르는 id (오프체인 DB의 프로젝트 키로도 쓴다)
+    /// id chosen by the creator (also the project key in the off-chain DB)
     pub project_id: u64,
-    /// 오프체인 프로젝트 정보(이름·설명 등)의 sha256
+    /// sha256 of the off-chain project info (name, description, ...)
     pub meta_hash: [u8; 32],
-    /// 1인 보증금
+    /// Deposit per person
     pub deposit_lamports: u64,
     pub team_size: u8,
     pub status: ProjectStatus,
     pub created_at: i64,
-    /// 이 시각까지 참여(입금) 가능
+    /// Joining (depositing) is allowed until this time
     pub deposit_deadline: i64,
-    /// 작업 마감. 이후 end_work_period로 정리 기간 시작
+    /// Work deadline. After it, end_work_period starts the cleanup period
     pub deadline: i64,
-    /// 정리 기간 길이 (초)
+    /// Cleanup period length (seconds)
     pub cleanup_period: i64,
-    /// 정리 기간 종료 시각 (Cleanup 진입 시 설정)
+    /// End of the cleanup period (set when entering Cleanup)
     pub cleanup_ends_at: i64,
-    /// 확정된 보증금 풀 = 1인 보증금 × 인원 (lock_members 시점에 고정)
+    /// Locked deposit pool = deposit per person × members (fixed at lock_members)
     pub pool: u64,
-    /// 지금까지 금고에서 나간 금액 (태스크 환급 + 정산금). 항상 pool 이하
+    /// Total paid out of the vault so far (task refunds + settlement). Always ≤ pool
     pub paid_out: u64,
-    /// 다음 태스크 index (삭제해도 줄지 않는다)
+    /// Next task index (never decreases on removal)
     pub task_count: u32,
-    /// 삭제되지 않은 태스크 수
+    /// Number of tasks not removed
     pub live_tasks: u32,
-    /// 살아 있는 태스크 포인트 합계 (합의서 확정 시 100이어야 함)
+    /// Total points of live tasks (must be 100 when the agreement is proposed)
     pub total_points: u16,
-    /// 서명 대상 합의서 해시 (propose_agreement에서 기록, sign_agreement에서 일치 확인)
+    /// Agreement hash to sign (recorded by propose_agreement, checked by sign_agreement)
     pub agreement_hash: [u8; 32],
-    /// 합의서를 다시 제안할 때마다 1 증가
+    /// Incremented each time the agreement is proposed again
     pub agreement_version: u32,
-    /// settle_project 시점의 남은 금액 (미완료 태스크 몫 + 나눗셈 나머지)
+    /// Amount left at settle_project (unfinished task shares + division remainders)
     pub settlement_pool: u64,
-    /// 정산금을 받을 인원 (완료자 수, 완료자가 없으면 전원)
+    /// Number of settlement recipients (completers, or everyone if none)
     pub recipients: u8,
-    /// 완료자가 없어 전원에게 나누는지
+    /// Whether it is split among everyone because nobody completed
     pub settle_all: bool,
     pub claimed_recipients: u8,
     pub settlement_paid: u64,
@@ -59,16 +59,16 @@ pub struct Project {
 pub struct MemberInfo {
     pub wallet: Pubkey,
     pub deposited: u64,
-    /// 원래 배정받은 포인트 (합의서 확정 후 고정)
+    /// Points originally assigned (fixed once the agreement is signed)
     pub points: u16,
     pub task_count: u16,
-    /// 원래 배정받은 태스크 중 본인이 끝낸 포인트
+    /// Points of the originally assigned tasks the member finished personally
     pub done_points: u16,
-    /// 승인된 태스크로 받은 금액 (인수 보상 포함)
+    /// Amount received from approved tasks (including takeover rewards)
     pub refunded: u64,
     pub signed: bool,
     pub claimed: bool,
-    /// claim_settlement로 받은 금액
+    /// Amount received through claim_settlement
     pub settlement: u64,
 }
 
@@ -80,7 +80,7 @@ pub enum ProjectStatus {
     Active,
     Cleanup,
     Settled,
-    /// 시작 전에 마감 조건이 지나 취소됨. 예치자가 withdraw_deposit으로 자기 보증금을 돌려받는다 (맨 뒤에 추가: 기존 계정 호환)
+    /// Cancelled because a deadline passed before start. Depositors withdraw their own deposit with withdraw_deposit (appended last: compatible with existing accounts)
     Cancelled,
 }
 
@@ -89,31 +89,31 @@ pub enum ProjectStatus {
 pub struct Task {
     pub project: Pubkey,
     pub index: u32,
-    /// 현재 담당자 (인수되면 바뀐다)
+    /// Current assignee (changes on takeover)
     pub assignee: Pubkey,
-    /// 인수된 경우 원래 담당자
+    /// Original assignee if taken over
     pub original_assignee: Option<Pubkey>,
     pub points: u16,
-    /// 오프체인 태스크 내용(제목·설명·완료 기준·마감일)의 sha256
+    /// sha256 of the off-chain task content (title, description, completion criteria, due date)
     pub content_hash: [u8; 32],
     pub status: TaskStatus,
-    /// 오프체인 제출물(링크·메모·파일)의 sha256. 미제출이면 0
+    /// sha256 of the off-chain submission (link, note, file). 0 if not submitted
     pub submission_hash: [u8; 32],
     pub submitted_at: i64,
-    /// 현재 제출에 승인한 멤버 (members index 비트마스크). 반려되면 0
+    /// Members who approved the current submission (members index bitmask). 0 after a rejection
     pub approvals: u8,
     pub reject_count: u8,
-    /// 승인 시 담당자에게 지급된 금액
+    /// Amount paid to the assignee on approval
     pub refunded: u64,
     pub done_at: i64,
-    /// 계정 생성 비용을 낸 사람 (remove_task 시 rent 반환 대상)
+    /// Who paid for the account (receives the rent back on remove_task)
     pub payer: Pubkey,
     pub bump: u8,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, InitSpace, Debug)]
 pub enum TaskStatus {
-    /// 시작 전·진행 중·반려됨 (프런트의 ready/progress)
+    /// Not started, in progress or rejected (the app's ready/progress)
     Todo,
     InReview,
     Done,
@@ -128,7 +128,7 @@ impl Project {
         Ok(Clock::get()?.unix_timestamp)
     }
 
-    /// 제출·검토가 가능한 시간인지 (진행 중이면 마감 전, 정리 기간이면 정리 종료 전)
+    /// Whether submitting and reviewing are open (before the deadline while active, before the cleanup end during cleanup)
     pub fn in_work_window(&self, now: i64) -> bool {
         match self.status {
             ProjectStatus::Active => now < self.deadline,

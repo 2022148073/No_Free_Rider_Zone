@@ -1,6 +1,6 @@
 "use client";
 
-// 경로의 [projectId]로 프로젝트를 찾고, 멤버 여부·진행 단계가 맞을 때만 화면을 그린다. 소유자: C
+// Finds the project from the route's [projectId] and renders the screen only for members at the right stage. Owner: C
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -10,7 +10,7 @@ import { btn, card } from "@/components/ui/styles";
 import { isMember, isServiceSession, ME, projectHome, routes, statusLabel, useDemo, type DemoState, type Project, type ProjectStatus } from "@/lib/app";
 
 interface GateProps {
-  /** 이 화면을 쓸 수 있는 프로젝트 단계 */
+  /** Project stages this screen is available for */
   allowed: ProjectStatus[];
   children: (project: Project, state: DemoState) => ReactNode;
 }
@@ -23,7 +23,7 @@ export function ProjectGate({ allowed, children }: GateProps) {
   const project = state.projects.find((p) => p.id === projectId);
   if (!project) {
     return (
-      <Notice title="Project not found" body="It may have been removed when the demo data was reset.">
+      <Notice title="Project not found" body="It may have been removed, or you may not have access to it.">
         <Link href={routes.projects} className={btn.primary}>
           Back to My Projects
         </Link>
@@ -42,7 +42,7 @@ export function ProjectGate({ allowed, children }: GateProps) {
   if (!allowed.includes(project.status)) {
     return (
       <>
-        {/* 서비스 모드: 팀원이 다음 단계로 넘겼으면(재조회로 감지) 지금 단계 화면으로 자동 이동 → 각자 서명할 화면에 도착한다 */}
+        {/* Service mode: when a teammate moved the project on (seen by polling), go to the current stage's screen → everyone lands where their signature is needed */}
         {isServiceSession(state) && <FollowStage href={projectHome(project)} />}
         <Notice title="This step isn't available" body={`${project.name} is currently in the “${statusLabel(project.status)}” stage.`}>
         <Link href={projectHome(project)} className={btn.primary}>
@@ -84,7 +84,7 @@ export function Breadcrumb({ project, current }: { project: Project; current?: s
   );
 }
 
-/** 멤버의 아바타 색 index */
+/** A member's avatar color index */
 export function memberIndex(project: Project, wallet: string | null): number {
   return project.members.findIndex((m) => m.wallet === wallet);
 }

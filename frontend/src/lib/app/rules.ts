@@ -1,12 +1,12 @@
-// 화면 목업의 규칙 (순수 함수). 소유자: C
-// 금액·검토 기준·정산 계산을 한곳에 모아 단위 테스트(rules.test.ts)로 검증한다.
+// App rules (pure functions). Owner: C
+// Amounts, review thresholds and settlement math live here and are covered by unit tests (rules.test.ts).
 
 import { shortWallet, toDateInput } from "./format";
 import type { DraftApproach, Member, Project, Role, Task, TaskStatus } from "./types";
 
 const DAY = 86_400_000;
 
-// ---------- 공통 ----------
+// ---------- Common ----------
 
 export function memberName(p: Project, wallet: string | null): string {
   if (!wallet) return "Unassigned";
@@ -21,20 +21,20 @@ export function paidCount(p: Project): number {
   return p.members.filter((m) => m.paid).length;
 }
 
-/** 전체 보증금 풀 = 1인 보증금 × 입금한 인원. 서비스 모드는 온체인 값 (확정 풀, 확정 전에는 실제 입금 합계) */
+/** Total deposit pool = deposit per person × members who paid. Service mode uses on-chain values (locked pool, or actual deposits before locking) */
 export function poolUnits(p: Project): number {
   if (p.chain) return Number(chainPool(p.chain));
   return p.depositUnits * paidCount(p);
 }
 
-// ---------- 서비스 모드: 온체인 기록 기준 금액 (lamports bigint로 계산, 표시할 때만 number) ----------
+// ---------- Service mode: amounts from on-chain records (computed as lamports bigint, number only for display) ----------
 
 function chainPool(c: NonNullable<Project["chain"]>): bigint {
   const pool = BigInt(c.pool);
   return pool > 0n ? pool : c.members.reduce((s, m) => s + BigInt(m.deposited), 0n);
 }
 
-/** 온체인 태스크 금액: 완료 = 실제 환급액, 그 밖 = pool × points / 100 (내림, 온체인 task_value와 같은 식) */
+/** On-chain task value: done = actual refund, otherwise pool × points / 100 (floor, same formula as on-chain task_value) */
 function chainTaskValues(p: Project, c: NonNullable<Project["chain"]>): Record<string, number> {
   const pool = chainPool(c);
   return Object.fromEntries(
@@ -46,7 +46,7 @@ export function totalPoints(tasks: Task[]): number {
   return tasks.reduce((sum, t) => sum + t.points, 0);
 }
 
-/** 태스크별 금액 = 풀 × 포인트 비율. 최대 잔여 방식으로 합계가 풀과 정확히 같다 */
+/** Value per task = pool × points share. Largest-remainder rounding so the total equals the pool exactly */
 export function taskValues(p: Project): Record<string, number> {
   if (p.chain) return chainTaskValues(p, p.chain);
   const pool = poolUnits(p);
@@ -64,9 +64,9 @@ export function taskValues(p: Project): Record<string, number> {
   return out;
 }
 
-// ---------- 검토 (S13) ----------
+// ---------- Review (S13) ----------
 
-/** 승인 기준 = 담당자를 뺀 인원의 2/3 이상 (4명 팀 → 3명 중 2명) */
+/** Approval threshold = 2/3 of the members other than the assignee (4-person team → 2 of 3) */
 export function requiredApprovals(p: Project): number {
   return Math.max(1, Math.ceil(((p.members.length - 1) * 2) / 3));
 }
@@ -87,7 +87,7 @@ export function needsMyReview(task: Task, me: string): boolean {
   return task.status === "review" && task.assignee !== me && !hasReviewed(task, me);
 }
 
-// ---------- 합의서 검증 (S7, S9) ----------
+// ---------- Agreement checks (S7, S9) ----------
 
 export interface Check {
   label: string;
@@ -110,7 +110,7 @@ export function agreementReady(p: Project, tasks: Task[] = p.tasks): boolean {
   return agreementChecks(p, tasks).every((c) => c.ok);
 }
 
-/** 한 사람에게 몰렸다고 경고할 포인트 (4명 → 40) */
+/** Points above which one member is flagged as overloaded (4 members → 40) */
 export function overloadLimit(memberCount: number): number {
   return Math.round(160 / Math.max(memberCount, 1));
 }
@@ -134,16 +134,16 @@ export function draftWarnings(p: Project, tasks: Task[]): string[] {
   return warnings;
 }
 
-// ---------- 진행 현황 (S2, S11) ----------
+// ---------- Progress (S2, S11) ----------
 
 export interface Progress {
   points: number;
   donePoints: number;
   /** 0~1 */
   completion: number;
-  /** 맡은 일을 모두 승인받으면 받을 금액 */
+  /** Amount received once all assigned work is approved */
   expected: number;
-  /** 이미 승인된 금액 */
+  /** Amount already approved */
   confirmed: number;
 }
 
@@ -167,26 +167,26 @@ export function teamCompletion(p: Project): number {
   return total ? totalPoints(p.tasks.filter((t) => t.status === "done")) / total : 0;
 }
 
-/** 정리 기간에 인수할 수 있는 태스크 */
+/** Tasks that can be taken over during cleanup */
 export function canTakeOver(p: Project, task: Task, me: string): boolean {
   return p.status === "cleanup" && task.assignee !== me && (task.status === "ready" || task.status === "progress");
 }
 
-// ---------- 정산 (S15, S16) ----------
+// ---------- Settlement (S15, S16) ----------
 
 export interface MemberResult {
   wallet: string;
   name: string;
-  /** 원래 배정받은 포인트 */
+  /** Points originally assigned */
   ownPoints: number;
-  /** 원래 태스크 중 본인이 끝낸 포인트 */
+  /** Points of the original tasks the member finished personally */
   ownDonePoints: number;
   takeoverPoints: number;
-  /** 0~1, 원래 태스크 기준 */
+  /** 0–1, based on the original tasks */
   completion: number;
   refund: number;
   takeover: number;
-  /** 아무도 끝내지 못한 몫을 완료자에게 나눈 금액 */
+  /** Share of the unfinished work split among completers */
   redistributed: number;
   final: number;
 }
@@ -196,10 +196,10 @@ export function originalOwner(t: Task): string | null {
 }
 
 /**
- * 정산 규칙
- * - 승인된 태스크의 금액은 현재 담당자에게 간다. 원래 담당자가 아니면 인수 보상(takeover)이다.
- * - 끝내 완료되지 않은 태스크의 금액은 자기 태스크를 100% 끝낸 멤버에게 균등 분배한다 (없으면 전원).
- * - 모든 멤버의 final 합계 = 풀.
+ * Settlement rules
+ * - An approved task's value goes to its current assignee. If that is not the original assignee, it is a takeover reward.
+ * - The value of tasks never completed is split evenly among members who finished 100% of their own tasks (everyone if none).
+ * - The sum of every member's final amount = the pool.
  */
 export function settlementResults(p: Project): MemberResult[] {
   if (p.chain) return chainSettlement(p, p.chain);
@@ -236,7 +236,7 @@ export function settlementResults(p: Project): MemberResult[] {
   return results;
 }
 
-// ---------- AI 초안 (S8, S9) — 로컬 규칙으로 흉내 낸다. 실제 AI 서비스는 연결하지 않는다 ----------
+// ---------- AI draft (S8, S9) — local rules used in guest mode; service mode calls the AI API ----------
 
 interface Template {
   title: string;
@@ -294,7 +294,7 @@ function avoids(m: Member, role: Role): boolean {
   return !!m.workingStyle?.avoid.includes(role);
 }
 
-/** 브리프·인원·업무 스타일로 태스크 초안을 만든다. 포인트 합계는 항상 100 */
+/** Builds a task draft from the brief, team and working styles. Points always total 100 */
 export function generateDraft(p: Project, input: DraftInput, newId: () => string): Task[] {
   const count = Math.min(DRAFT_MAX, Math.max(DRAFT_MIN, input.count));
   const templates = templatesFor(input.brief, count);
@@ -343,7 +343,7 @@ export function generateDraft(p: Project, input: DraftInput, newId: () => string
   });
 }
 
-/** 빈 태스크 (S7 "Add task") */
+/** Empty task (S7 "Add task") */
 export function blankTask(id: string, p: Project): Task {
   return {
     id,
@@ -365,7 +365,7 @@ export function blankTask(id: string, p: Project): Task {
   };
 }
 
-/** 프로젝트 상태 → 사이드바·카드 표기 */
+/** Project status → sidebar and card label */
 export function statusLabel(status: Project["status"]): string {
   return {
     recruiting: "Recruiting",
@@ -378,7 +378,7 @@ export function statusLabel(status: Project["status"]): string {
   }[status];
 }
 
-/** 사이드바 필터 분류 */
+/** Sidebar filter group */
 export function filterGroup(status: Project["status"]): "In progress" | "Recruiting" | "Done" {
   if (status === "recruiting") return "Recruiting";
   if (status === "settled" || status === "cancelled") return "Done";
@@ -386,10 +386,10 @@ export function filterGroup(status: Project["status"]): "In progress" | "Recruit
 }
 
 /**
- * 서비스 모드 정산: 온체인 기록을 그대로 쓴다.
- * - 환급·인수 보상 = 완료된 Task의 refunded (현재 담당자에게 지급됨)
- * - 정산금 = 수령했으면 member.settlement, 아니면 예상 몫 floor(정산 풀 / 수령 대상 수). 마지막 수령자가 나머지를 받는다.
- * - 수령 대상 = 자기 태스크를 모두 직접 끝낸 멤버 (없으면 전원). 정산 전에는 현재 기록으로 예상한다.
+ * Service-mode settlement uses the on-chain records as-is.
+ * - Refunds and takeover rewards = refunded of the completed Tasks (already paid to the current assignee)
+ * - Settlement = member.settlement if claimed, otherwise the expected share floor(settlement pool / recipients). The last claimant gets the remainder.
+ * - Recipients = members who finished all their own tasks themselves (everyone if none). Before settlement it is estimated from current records.
  */
 function chainSettlement(p: Project, c: NonNullable<Project["chain"]>): MemberResult[] {
   const settled = c.status === "settled";
@@ -423,9 +423,9 @@ function chainSettlement(p: Project, c: NonNullable<Project["chain"]>): MemberRe
   });
 }
 
-// ---------- 시작 전 취소·보증금 반환 (서비스 모드, 온체인 cancel_project 조건과 같다) ----------
+// ---------- Cancel before start and return deposits (service mode, same conditions as on-chain cancel_project) ----------
 
-/** 시작 전이고 마감 조건이 지났는지: 정원 미달로 입금 마감이 지남, 또는 Recruiting·Agreement·Signing에서 작업 마감이 지남 */
+/** Not started and a deadline condition passed: short of members after the deposit deadline, or the work deadline passed in Recruiting/Agreement/Signing */
 export function canCancel(p: Project, now: number): boolean {
   const c = p.chain;
   if (!c || !["recruiting", "agreement", "signing"].includes(c.status)) return false;
@@ -433,18 +433,18 @@ export function canCancel(p: Project, now: number): boolean {
   return shortfall || now >= p.deadline;
 }
 
-/** 이 지갑이 돌려받을 보증금이 남았는지 (예치했고 아직 반환받지 않음) */
+/** Whether this wallet still has a deposit to withdraw (deposited and not returned yet) */
 export function depositOwed(p: Project, wallet: string): boolean {
   const m = p.chain?.members.find((x) => x.wallet === wallet);
   return !!m && BigInt(m.deposited) > 0n && !m.claimed;
 }
 
-/** 마감 전에 모든 태스크가 승인 완료됐는지 (온체인에서는 승인 때마다 이미 전액 환급됨 → 사실상 끝난 프로젝트) */
+/** Whether every task was approved before the deadline (on-chain, each approval already refunded in full → effectively finished) */
 export function allWorkDone(p: Project): boolean {
   return (p.status === "active" || p.status === "cleanup") && p.tasks.length > 0 && p.tasks.every((t) => t.status === "done");
 }
 
-/** 화면 표시용 단계: 모든 태스크가 승인 완료됐으면 마감 전이라도 "Done"(settled)으로 보여 준다 (온체인 상태는 그대로) */
+/** Display stage: shows "Done" (settled) once every task is approved, even before the deadline (the on-chain status is unchanged) */
 export function displayStatus(p: Project): Project["status"] {
   return allWorkDone(p) ? "settled" : p.status;
 }

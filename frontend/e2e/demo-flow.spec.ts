@@ -1,13 +1,13 @@
-// S1 → S16 전체 흐름 (목업). 각 단계에서 다음 화면으로 넘어가는지 확인한다.
+// Full S1 → S16 flow (guest mode). Checks that each step moves to the next screen.
 import { expect, test, type Page } from "@playwright/test";
 
 const dialog = (page: Page) => page.getByRole("dialog");
-// Next 16은 떠난 화면을 <Activity>로 숨긴 채 DOM에 남긴다. 숨은 사본과 겹치지 않게 보이는 요소만 찾는다
+// Next 16 keeps pages you leave in the DOM, hidden by <Activity>. Find only visible elements so hidden copies do not match
 const testId = (page: Page, id: string) => page.getByTestId(id).filter({ visible: true });
 const text = (page: Page, t: string | RegExp) => page.getByText(t).filter({ visible: true });
 
 test.beforeEach(async ({ page }) => {
-  // 매 테스트를 시드 상태에서 시작한다
+  // Start every test from the sample state
   await page.goto("/");
   await page.evaluate(() => window.localStorage.clear());
   await page.reload();
@@ -16,13 +16,13 @@ test.beforeEach(async ({ page }) => {
 test("S1 → S16 full demo flow", async ({ page }) => {
   // S1 Connect wallet → S2
   await expect(page.getByRole("heading", { name: "No Free Rider Zone" })).toBeVisible();
-  await page.getByRole("button", { name: "Explore with a demo wallet" }).click();
+  await page.getByRole("button", { name: "Explore without a wallet" }).click();
   await expect(page).toHaveURL(/\/projects$/);
 
   // S2 My Projects
   await expect(text(page, "invited you to")).toBeVisible();
 
-  // S3 Create project → 초대 링크 → S5 (새 프로젝트)
+  // S3 Create project → invite link → S5 (new project)
   await page.getByRole("link", { name: "Start a new project" }).click();
   await expect(page).toHaveURL(/\/projects\/new$/);
   await expect(dialog(page).getByRole("heading", { name: "Create project" })).toBeVisible();
@@ -39,7 +39,7 @@ test("S1 → S16 full demo flow", async ({ page }) => {
 
   // S2 → S4 Invitation
   await page.getByRole("complementary").getByRole("link", { name: "My Projects" }).click();
-  // Next 16은 이전 화면을 숨긴 채 DOM에 남겨 두므로(Activity) getByText 대신 보이는 요소만 찾는 getByRole을 쓴다
+  // Next 16 keeps the previous page hidden in the DOM (Activity), so use getByRole (visible elements) instead of getByText
   await expect(page.getByRole("heading", { name: "E2E Studio - Team 1", level: 2 })).toBeVisible();
   await expect(text(page, "7 days left").first()).toBeVisible();
   await page.getByRole("link", { name: "View invitation" }).click();
@@ -130,7 +130,7 @@ test("S1 → S16 full demo flow", async ({ page }) => {
   await page.getByRole("button", { name: "Confirm take over" }).click();
   await expect(text(page, "You took over Presentation and rehearsal")).toBeVisible();
 
-  // 인수한 태스크 제출 (S12)
+  // Submit the taken-over task (S12)
   await page.getByRole("link", { name: "Open Presentation and rehearsal" }).click();
   await submitEvidence(page, "https://docs.example/rehearsal");
   await expect(page).toHaveURL(/\/cleanup$/);
@@ -147,7 +147,7 @@ test("S1 → S16 full demo flow", async ({ page }) => {
   await expect(testId(page, "final-Taewoo")).toHaveText("0");
   await page.getByRole("button", { name: "Receive to my wallet" }).click();
   await dialog(page).getByRole("button", { name: "Confirm receipt" }).click();
-  await expect(page.getByRole("button", { name: "Received (mock)" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Received" })).toBeDisabled();
 
   // S16 Contribution report
   await page.getByRole("link", { name: "View contribution report" }).click();
@@ -161,7 +161,7 @@ test("S1 → S16 full demo flow", async ({ page }) => {
 test("state survives a reload and the wallet guard redirects to S1", async ({ page }) => {
   await page.goto("/projects");
   await expect(page).toHaveURL(/\/$/);
-  await page.getByRole("button", { name: "Explore with a demo wallet" }).click();
+  await page.getByRole("button", { name: "Explore without a wallet" }).click();
   await page.getByRole("link", { name: "View invitation" }).click();
   await page.getByRole("button", { name: "Join with 10 USDC deposit" }).click();
   await expect(page).toHaveURL(/\/waiting$/);

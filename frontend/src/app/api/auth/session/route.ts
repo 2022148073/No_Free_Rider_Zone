@@ -1,4 +1,4 @@
-// GET /api/auth/session → 현재 세션 / DELETE → 로그아웃. 소유자: C
+// GET /api/auth/session → current session / DELETE → sign out. Owner: C
 import { clearSessionCookie } from "@/server/auth/session";
 import { dbConfigured } from "@/server/db";
 import { handle, json, requireSession } from "@/server/http";

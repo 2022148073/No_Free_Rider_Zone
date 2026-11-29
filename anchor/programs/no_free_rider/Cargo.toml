@@ -1,4 +1,4 @@
-# 소유자: A (crate 추가는 A만 머지)
+# Owner: A (only A merges new crates)
 [package]
 name = "no_free_rider"
 version = "0.1.0"
@@ -27,8 +27,8 @@ anchor-lang = "1.2.2"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
 
 [dev-dependencies]
-# tests/scenario.rs (LiteSVM). anchor-lang 1.2.2와 함께 컴파일되는 조합으로 고정했다 — Cargo.lock 커밋 필수.
-# litesvm 0.15는 wincode 0.5/0.6 충돌로 깨지고, 0.18은 확인하지 못했다.
+# tests/scenario.rs (LiteSVM). Pinned to versions that compile with anchor-lang 1.2.2 — Cargo.lock must be committed.
+# litesvm 0.15 breaks on a wincode 0.5/0.6 conflict; 0.18 was not verified.
 litesvm = "0.16.0"
 solana-address = "2.6.1"
 solana-clock = "3.1.1"

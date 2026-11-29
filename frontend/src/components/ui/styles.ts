@@ -1,4 +1,4 @@
-// 공용 클래스 묶음. 색은 globals.css @theme 토큰만 쓴다. 소유자: C
+// Shared class bundles. Colors use only the globals.css @theme tokens. Owner: C
 
 export function cn(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");

@@ -1,4 +1,4 @@
-// PUT /api/projects/:id/tasks/:taskId → 태스크 내용 저장(멱등) / DELETE → 온체인 전 태스크 삭제. 소유자: C
+// PUT /api/projects/:id/tasks/:taskId → save task content (idempotent) / DELETE → delete a task not on-chain yet. Owner: C
 import { badRequest, date, handle, json, readJson, requireDb, requireSession, str, strList, uuid } from "@/server/http";
 import { deleteTask, saveTaskContent } from "@/server/repo";
 

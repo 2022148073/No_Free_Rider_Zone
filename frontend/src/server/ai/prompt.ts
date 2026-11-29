@@ -1,9 +1,9 @@
-// AI 초안 프롬프트와 출력 스키마. 팀원은 별칭(m1~m6)으로만 등장한다. 소유자: C
+// AI draft prompts and output schema. Members appear only as aliases (m1–m6). Owner: C
 
 import { AI_LIMITS, type AiDraftRequest } from "./contract";
 import { dayBefore } from "./validate";
 
-/** 고정 시스템 프롬프트 (요청마다 바뀌는 값은 넣지 않는다 → 프롬프트 캐시 친화) */
+/** Fixed system prompt (no per-request values → cache friendly) */
 export const SYSTEM_PROMPT = `You plan university team projects for a deposit-based accountability app.
 Team members are identified only by aliases (m1, m2, ...). You never learn their names.
 
@@ -25,7 +25,7 @@ In both approaches, do not set a member's due dates inside their unavailable per
 
 Write titles, descriptions, criteria, and reasons in the same language as the project brief.`;
 
-/** 사용자 메시지 (요청 데이터). 지갑·이름 없이 별칭과 업무 스타일만 담는다 */
+/** User message (request data). Aliases and working styles only, no wallets or names */
 export function buildUserPrompt(req: AiDraftRequest): string {
   const data = {
     project: {
@@ -50,14 +50,14 @@ export function buildUserPrompt(req: AiDraftRequest): string {
   return `Create the task draft for this project.\n\n${JSON.stringify(data, null, 2)}`;
 }
 
-/** 검증 실패 후 재요청 메시지 */
+/** Retry message after validation failed */
 export function buildRepairPrompt(errors: string[], req: AiDraftRequest): string {
   return `The draft broke these rules:\n${errors.map((e) => `- ${e}`).join("\n")}\n\nReturn a corrected draft with exactly ${req.count} tasks whose points sum to ${AI_LIMITS.totalPoints}, every member (${req.members
     .map((m) => m.id)
     .join(", ")}) assigned at least one task, and every due date between ${req.project.today} and ${dayBefore(req.project.deadline)}.`;
 }
 
-/** 출력 JSON 스키마 (구조화 출력 지원 모델은 response_format, 아니면 프롬프트에 첨부). 숫자·길이 제약은 validate.ts가 검사한다 */
+/** Output JSON schema (response_format for models with structured output, otherwise appended to the prompt). Number and length limits are checked by validate.ts */
 export function draftSchema(memberIds: string[]) {
   return {
     type: "object",

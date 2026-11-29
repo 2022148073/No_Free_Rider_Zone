@@ -1,5 +1,5 @@
-// 서버 최소 검증: DB 저장·조회, 서명 로그인(nonce 1회), 세션 위조 거부, 권한 없는 수정 거부, 확정 데이터 불변.
-// 실제 Supabase 대신 pglite(메모리 PostgreSQL)에 db/schema.sql을 그대로 적용해 돌린다.
+// Minimal server checks: DB save/read, wallet sign-in (one-time nonce), forged sessions rejected, unauthorized changes rejected, confirmed data immutable.
+// Runs db/schema.sql unchanged on pglite (in-memory PostgreSQL) instead of a real Supabase.
 import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,9 +19,9 @@ import * as repo from "./repo";
 const pg = new PGlite();
 const db: Db = { query: async (text, params) => (await pg.query(text, params as unknown[])).rows as never[] };
 
-const A = Keypair.generate(); // 팀장
-const B = Keypair.generate(); // 초대받은 팀원
-const X = Keypair.generate(); // 외부인
+const A = Keypair.generate(); // leader
+const B = Keypair.generate(); // invited teammate
+const X = Keypair.generate(); // outsider
 const a = A.publicKey.toBase58();
 const b = B.publicKey.toBase58();
 const x = X.publicKey.toBase58();
@@ -41,25 +41,25 @@ beforeAll(async () => {
   await repo.upsertProfile(a, "Minji");
   await repo.upsertProfile(b, "Junho");
   await repo.upsertProfile(x, "Mallory");
-}, 120_000); // pglite(WASM) 기동
+}, 120_000); // pglite (WASM) startup
 
 describe("auth", () => {
-  it("nonce는 한 번만 쓰이고, 서명은 해당 지갑 것만 통과한다", async () => {
+  it("a nonce is used only once and only the wallet's own signature passes", async () => {
     const { nonce, message } = await issueNonce({ domain: "localhost:3000", uri: "http://localhost:3000", wallet: a, chainId: "solana:devnet" });
     const issued = await consumeNonce(nonce);
     expect(issued?.wallet).toBe(a);
-    expect(await consumeNonce(nonce)).toBeNull(); // 재사용 불가
+    expect(await consumeNonce(nonce)).toBeNull(); // cannot be reused
     expect(verifyWalletSignature(a, message, signWith(A, message))).toBe(true);
-    expect(verifyWalletSignature(a, message, signWith(X, message))).toBe(false); // 다른 지갑의 서명
-    expect(verifyWalletSignature(a, message + "x", signWith(A, message))).toBe(false); // 문장 변조
+    expect(verifyWalletSignature(a, message, signWith(X, message))).toBe(false); // another wallet's signature
+    expect(verifyWalletSignature(a, message + "x", signWith(A, message))).toBe(false); // tampered message
   });
 
-  it("만료된 nonce는 거부한다", async () => {
+  it("rejects expired nonces", async () => {
     const { nonce } = await issueNonce({ domain: "d", uri: "u", wallet: a, chainId: "c", now: new Date(Date.now() - 10 * 60_000) });
     expect(await consumeNonce(nonce)).toBeNull();
   });
 
-  it("세션 토큰 위조·만료를 거부한다", () => {
+  it("rejects forged and expired session tokens", () => {
     const { token } = createSessionToken(a);
     expect(verifySessionToken(token)?.wallet).toBe(a);
     const [body, sig] = token.split(".");
@@ -72,7 +72,7 @@ describe("auth", () => {
 describe("projects & access control", () => {
   let projectId = "";
 
-  it("프로필·프로젝트를 저장하고 조회한다", async () => {
+  it("saves and reads profiles and projects", async () => {
     expect((await repo.getProfile(a))?.displayName).toBe("Minji");
     const p = await repo.createProject(a, { name: "Business 101", description: "Team 3" });
     projectId = p.id;
@@ -83,37 +83,37 @@ describe("projects & access control", () => {
     expect(await repo.listProjects(x)).toEqual([]);
   });
 
-  it("멤버가 아니면 읽기·쓰기를 거부한다", async () => {
+  it("non-members cannot read or write", async () => {
     await expect(repo.getProjectDetail(x, projectId)).rejects.toSatisfy((e) => code(e) === 403);
     await expect(repo.saveTaskContent(x, projectId, crypto.randomUUID(), { title: "t", description: "", criteria: [], due: "2026-12-10", hours: null, why: null })).rejects.toSatisfy((e) => code(e) === 403);
     await expect(repo.createInvite(x, projectId, 3, 24)).rejects.toSatisfy((e) => code(e) === 403);
   });
 
-  it("초대 링크로 들어온 팀원만 접근하고, 팀장 전용 동작은 거부한다", async () => {
+  it("only teammates who joined by invite get access, and leader-only actions are rejected", async () => {
     const inv = await repo.createInvite(a, projectId, 1, 24);
     expect((await repo.previewInvite(b, inv.code)).projectName).toBe("Business 101");
     await repo.acceptInvite(b, inv.code);
     expect((await repo.getProjectDetail(b, projectId)).members).toHaveLength(2);
-    await expect(repo.acceptInvite(x, inv.code)).rejects.toSatisfy((e) => code(e) === 404); // max_uses 1 소진
+    await expect(repo.acceptInvite(x, inv.code)).rejects.toSatisfy((e) => code(e) === 404); // max_uses of 1 used up
     await expect(repo.updateProjectMeta(b, projectId, { name: "hacked", description: "" })).rejects.toSatisfy((e) => code(e) === 403);
     expect((await repo.listNotifications(a)).map((n) => n.kind)).toContain("invite_accepted");
   });
 
-  it("업무 성향은 본인 것만 저장된다", async () => {
+  it("working styles are saved only for oneself", async () => {
     await repo.saveWorkingStyle(b, projectId, { good: ["Research"], avoid: ["Video"], hours: 6, busyStart: "2026-12-01", busyEnd: "2026-12-03", notes: "" });
     const d = await repo.getProjectDetail(a, projectId);
     expect(d.workingStyles[b]).toMatchObject({ good: ["Research"], busyStart: "2026-12-01" });
     expect(d.workingStyles[a]).toBeUndefined();
   });
 
-  it("확정된 태스크 내용은 덮어쓰지 않고 수정안(pending)으로 둔다", async () => {
+  it("confirmed task content is not overwritten; edits become a pending revision", async () => {
     const id = crypto.randomUUID();
     const t = await repo.saveTaskContent(a, projectId, id, { title: "Research", description: "d", criteria: ["5 sources"], due: "2026-12-10", hours: 4, why: null });
-    // 재시도(같은 id) → 멱등 갱신
+    // retry (same id) → idempotent update
     const again = await repo.saveTaskContent(a, projectId, id, { title: "Research", description: "d", criteria: ["5 sources"], due: "2026-12-10", hours: 4, why: null });
     expect(again.contentHash).toBe(t.contentHash);
     await pg.query("update tasks set sync_status = 'confirmed' where id = $1", [id]);
-    await expect(pg.query("update tasks set title = 'changed' where id = $1", [id])).rejects.toThrow(/immutable/); // DB 트리거
+    await expect(pg.query("update tasks set title = 'changed' where id = $1", [id])).rejects.toThrow(/immutable/); // DB trigger
     const edited = await repo.saveTaskContent(a, projectId, id, { title: "Research v2", description: "d", criteria: ["5 sources"], due: "2026-12-10", hours: 4, why: null });
     expect(edited.title).toBe("Research");
     expect(edited.contentHash).toBe(t.contentHash);
@@ -121,7 +121,7 @@ describe("projects & access control", () => {
     await expect(repo.deleteTask(a, projectId, id)).rejects.toSatisfy((e) => code(e) === 409);
   });
 
-  it("AI 초안은 멤버에게만, 포인트 합 100일 때만 저장된다", async () => {
+  it("AI drafts are saved only with members as assignees and points totaling 100", async () => {
     const task = (assignee: string, points: number) => ({ id: crypto.randomUUID(), title: "T", description: "", criteria: [], due: "2026-12-10", hours: 2, why: "w", assignee, points });
     const base = { id: null, brief: "brief", count: 2, approach: "even" as const, model: "m", edited: false, regenerationsLeft: 2 };
     await expect(repo.saveDraft(a, projectId, { ...base, tasks: [task(a, 50), task(x, 50)] })).rejects.toSatisfy((e) => code(e) === 400);
@@ -130,7 +130,7 @@ describe("projects & access control", () => {
     expect((await repo.getProjectDetail(b, projectId)).draft?.id).toBe(d.id);
   });
 
-  it("자기 제출은 검토할 수 없고, 같은 제출에 두 번 검토할 수 없다", async () => {
+  it("you cannot review your own submission or review the same submission twice", async () => {
     const taskId = crypto.randomUUID();
     await repo.saveTaskContent(a, projectId, taskId, { title: "Slides", description: "", criteria: [], due: "2026-12-10", hours: null, why: null });
     const sub = await repo.createSubmission(b, projectId, taskId, { url: "https://x.test", note: "done", fileName: null, checked: [] });
@@ -140,17 +140,17 @@ describe("projects & access control", () => {
     expect((await repo.listNotifications(b)).map((n) => n.kind)).toContain("submission_rejected");
   });
 
-  it("첨부 파일: 제출자만 올리고(이름 일치·1회), 멤버만 내려받는다", async () => {
+  it("attachments: only the submitter uploads (matching name, once) and only members download", async () => {
     const taskId = crypto.randomUUID();
     await repo.saveTaskContent(a, projectId, taskId, { title: "Report", description: "", criteria: [], due: "2026-12-10", hours: null, why: null });
     const sub = await repo.createSubmission(b, projectId, taskId, { url: "", note: "report", fileName: "report.pdf", checked: [] });
     const file = { name: "report.pdf", type: "application/pdf", data: new Uint8Array([1, 2, 3]), sha256: "ab".repeat(32) };
-    await expect(repo.saveSubmissionFile(a, projectId, taskId, sub.id, file)).rejects.toSatisfy((e) => code(e) === 403); // 제출자 아님
+    await expect(repo.saveSubmissionFile(a, projectId, taskId, sub.id, file)).rejects.toSatisfy((e) => code(e) === 403); // not the submitter
     await expect(repo.saveSubmissionFile(b, projectId, taskId, sub.id, { ...file, name: "other.pdf" })).rejects.toSatisfy((e) => code(e) === 400);
     await repo.saveSubmissionFile(b, projectId, taskId, sub.id, file);
-    await expect(repo.saveSubmissionFile(b, projectId, taskId, sub.id, file)).rejects.toSatisfy((e) => code(e) === 409); // 한 번만
+    await expect(repo.saveSubmissionFile(b, projectId, taskId, sub.id, file)).rejects.toSatisfy((e) => code(e) === 409); // only once
     expect(Array.from((await repo.getSubmissionFile(a, projectId, taskId, sub.id)).data)).toEqual([1, 2, 3]);
-    await expect(repo.getSubmissionFile(x, projectId, taskId, sub.id)).rejects.toSatisfy((e) => code(e) === 403); // 외부인
+    await expect(repo.getSubmissionFile(x, projectId, taskId, sub.id)).rejects.toSatisfy((e) => code(e) === 403); // outsider
     expect((await repo.getProjectDetail(a, projectId)).submissions.find((v) => v.id === sub.id)?.hasFile).toBe(true);
   });
 });

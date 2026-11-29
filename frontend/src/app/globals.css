@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
-/* 디자인 토큰 (S1~S16 HTML 시안 기준). 색은 여기서만 정의하고 컴포넌트는 bg-card, text-ink 같은 유틸리티로 쓴다.
-   토큰 추가·변경: D */
+/* Design tokens (from the S1–S16 HTML designs). Colors are defined only here; components use utilities like bg-card and text-ink.
+   Adding or changing tokens: D */
 @theme inline {
   --color-shell: #1f2733;
   --color-sidebar: #2a3340;
@@ -55,7 +55,7 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* S1 배경: 별이 있는 우주 (시안의 이미지 대신 CSS 그라데이션) */
+/* S1 background: starry space (CSS gradients instead of the design's image) */
 .space-bg {
   background:
     radial-gradient(circle at 20% 80%, rgb(232 220 255 / 0.8) 0, transparent 1.9px),

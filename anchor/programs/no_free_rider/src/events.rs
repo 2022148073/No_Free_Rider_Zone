@@ -1,4 +1,4 @@
-// ★ 공유 파일. docs/INTERFACE.md "이벤트"와 1:1. 발생은 각 instruction에서 `emit!(...)`.
+// ★ Shared file. Matches docs/INTERFACE.md "Events". Each instruction emits with `emit!(...)`.
 
 use anchor_lang::prelude::*;
 
@@ -82,7 +82,7 @@ pub struct TaskReviewed {
     pub reviewer: Pubkey,
     pub approved: bool,
     pub approvals: u8,
-    /// 이번 승인으로 완료되어 지급된 금액 (아니면 0)
+    /// Amount paid because this approval completed the task (0 otherwise)
     pub refunded: u64,
 }
 
@@ -118,7 +118,7 @@ pub struct SettlementClaimed {
 #[event]
 pub struct ProjectCancelled {
     pub project: Pubkey,
-    /// 반환할 보증금 총액 (Recruiting이면 취소 시점의 실제 예치 합계로 고정)
+    /// Total deposits to return (in Recruiting, fixed to the actual deposits at cancel time)
     pub pool: u64,
 }
 

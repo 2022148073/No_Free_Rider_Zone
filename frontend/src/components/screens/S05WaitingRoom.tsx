@@ -1,6 +1,6 @@
 "use client";
 
-// S5 / Waiting room. 입금 현황·초대 링크·업무 스타일(S6)·합의서 작성(S7)으로 이동. 소유자: C
+// S5 / Waiting room. Deposit status, invite link, working style (S6), and on to the agreement (S7). Owner: C
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,7 +24,7 @@ function WaitingRoom({ project: p }: { project: Project }) {
   const me = p.members.find((m) => m.wallet === ME.wallet);
   const service = isServiceSession();
   const leader = p.leader === ME.wallet;
-  // 서비스 모드는 서버가 발급한 실제 초대 링크. 이 브라우저에 코드가 없으면 팀장이 복사할 때 새로 발급한다
+  // Service mode uses the real invite link issued by the server. If this browser has no code, the leader gets a new one on copy
   const shownLink = service ? (p.inviteCode ? `${window.location.host}/invite/${p.inviteCode}` : leader ? "Copy to create a new invite link" : "Ask the leader for the invite link") : `nofreerider.zone/join/${p.inviteCode}`;
   const open = p.teamSize - p.members.length;
 
@@ -39,7 +39,7 @@ function WaitingRoom({ project: p }: { project: Project }) {
     }
   };
 
-  // 서비스 모드: 멤버 확정(lock_members)이 온체인에서 끝난 뒤에만 이동한다. 팀장만 할 수 있다
+  // Service mode: move on only after lock_members finishes on-chain. Leader only
   const write = async () => {
     if (await perform.startAgreement(p.id)) router.push(routes.agreement(p.id));
   };
@@ -165,7 +165,7 @@ function PaidBadge({ paid }: { paid: boolean }) {
   );
 }
 
-/** 서비스 모드: 온체인 상태 안내 + 실제 트랜잭션 버튼 (생성 재시도·입금 참여) */
+/** Service mode: on-chain status notice + real transaction buttons (retry create, deposit and join) */
 function ChainNotice({ project: p, paid }: { project: Project; paid: boolean }) {
   const leader = p.leader === ME.wallet;
   if (p.chain === undefined) return <p className="mb-4 rounded-lg bg-subcard px-3 py-2 text-xs text-ink-muted">Loading on-chain status…</p>;

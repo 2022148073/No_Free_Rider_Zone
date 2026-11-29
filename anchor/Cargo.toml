@@ -1,4 +1,4 @@
-# 소유자: A
+# Owner: A
 [workspace]
 members = ["programs/*"]
 resolver = "2"

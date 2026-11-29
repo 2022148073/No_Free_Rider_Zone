@@ -1,6 +1,6 @@
 "use client";
 
-// S14 / Cleanup period. 마감 후 다른 사람의 미완료 태스크를 인수(Take over)한다. 정산 확정 → S15. 소유자: D
+// S14 / Cleanup period. After the deadline, take over others' unfinished tasks. Settle → S15. Owner: D
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -63,7 +63,7 @@ function Cleanup({ project: p }: { project: Project }) {
       <TeamStrip project={p} />
       <TaskBoard project={p} onTakeOver={(t) => setDetailId(t.id)} />
 
-      {/* <p>가 아니라 <div>: AgreementLink가 <dialog>를 그리므로 <p> 안에 둘 수 없다 */}
+      {/* <div>, not <p>: AgreementLink renders a <dialog>, which cannot go inside <p> */}
       <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-dim">
         <Icon name="info" className="size-3.5" />
         <span>Unfinished work at settlement is split among teammates who completed all of their own tasks.</span>

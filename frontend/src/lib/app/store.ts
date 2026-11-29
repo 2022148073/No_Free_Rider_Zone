@@ -1,9 +1,9 @@
 "use client";
 
-// 화면 목업 상태 저장소. 소유자: C
-// - 모듈 전역 상태 + useSyncExternalStore. 서버 렌더에서는 null이라 하이드레이션 불일치가 없다.
-// - localStorage에 저장해 새로고침·라우트 이동 후에도 유지한다 (실패해도 메모리로 동작).
-// - 실제 지갑·체인은 쓰지 않는다. 팀원의 행동(입금·서명·검토)은 *simulate* 액션으로 흉내 낸다.
+// App state store. Owner: C
+// - Module-level state + useSyncExternalStore. Server renders get null, so there is no hydration mismatch.
+// - Persisted to localStorage so it survives reloads and navigation (falls back to memory on failure).
+// - Guest mode uses sample data; teammates' actions (deposit, sign, review) are played by *simulate* actions.
 
 import { useSyncExternalStore } from "react";
 
@@ -37,16 +37,16 @@ import {
 import type { DemoState, Member, Person, Project, ProjectFilter, Submission, SyncJob, Task, WorkingStyle } from "./types";
 
 const STORAGE_KEY = "nfrz-demo-state";
-/** 서비스 모드는 지갑별로 따로 저장한다 (온체인 임시 값 + 서버 데이터 캐시) */
+/** Service mode is stored per wallet (on-chain snapshot + server data cache) */
 const serviceKey = (wallet: string) => `nfrz-service-state:${wallet}`;
-/** 마지막 세션 (모드·지갑) */
+/** Last session (mode and wallet) */
 const ACTIVE_KEY = "nfrz-active-session";
 const DAY = 86_400_000;
 
-/** 데모 지갑 주소 (시드의 Minji) */
+/** Guest wallet address (Minji in the sample data) */
 export const DEMO_WALLET = SEED_ME.wallet;
 
-// ---------- 저장소 ----------
+// ---------- Storage ----------
 
 let state: DemoState | null = null;
 const listeners = new Set<() => void>();
@@ -56,7 +56,7 @@ function readJson<T>(key: string): T | null {
     const raw = window.localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as T) : null;
   } catch {
-    return null; // 저장소 접근 불가
+    return null; // storage unavailable
   }
 }
 
@@ -66,7 +66,7 @@ function loadDemo(): DemoState {
   return seedState(Date.now());
 }
 
-/** 서비스 모드 상태: 시드 프로젝트·목업 ME 없이 빈 상태에서 서버 데이터로 채운다 */
+/** Service-mode state: starts empty (no sample projects or sample ME) and is filled from the server */
 function loadService(wallet: string): DemoState {
   const parsed = readJson<DemoState>(serviceKey(wallet));
   if (parsed?.version === DEMO_VERSION && parsed.mode === "service") return { ...parsed, wallet };
@@ -98,14 +98,14 @@ function subscribe(listener: () => void): () => void {
 
 function commit(next: DemoState) {
   state = next;
-  // 금액 단위: 서비스 모드 = lamports(SOL), 데모·목업 = micro-USDC
+  // Amount unit: service mode = lamports (SOL), guest mode = micro-USDC
   setAmountUnit(next.mode === "service" ? "SOL" : "USDC");
   try {
     const service = next.mode === "service" && next.wallet;
     window.localStorage.setItem(service ? serviceKey(next.wallet!) : STORAGE_KEY, JSON.stringify(next));
     window.localStorage.setItem(ACTIVE_KEY, JSON.stringify({ mode: service ? "service" : "demo", wallet: next.wallet }));
   } catch {
-    // 저장 실패는 무시 (메모리 상태는 유지)
+    // Ignore storage failures (the in-memory state is kept)
   }
   listeners.forEach((l) => l());
 }
@@ -123,17 +123,17 @@ function updateProject(id: string, fn: (p: Project, s: DemoState) => void) {
   });
 }
 
-/** 현재 목업 상태 (테스트·이벤트 핸들러용. 렌더에서는 useDemo를 쓴다) */
+/** Current state (for tests and event handlers; renders use useDemo) */
 export function getDemoState(): DemoState {
   return getSnapshot();
 }
 
-/** 목업 상태. 서버·첫 하이드레이션 렌더에서는 null */
+/** App state. null during server and first hydration renders */
 export function useDemo(): DemoState | null {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
-// ---------- 현재 시각 (카운트다운용, 30초마다 갱신) ----------
+// ---------- Current time (for countdowns, refreshed every 30 s) ----------
 
 let now = 0;
 const nowListeners = new Set<() => void>();
@@ -165,7 +165,7 @@ export function useNow(): number {
   return useSyncExternalStore(subscribeNow, getNow, () => 0);
 }
 
-// ---------- 토스트 ----------
+// ---------- Toast ----------
 
 let toast: string | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -192,32 +192,32 @@ export function useToast(): string | null {
   );
 }
 
-// ---------- 세션 이름 ----------
+// ---------- Session name ----------
 
-/** 세션 사용자의 표시 이름. 데모 지갑은 시드 이름(Minji), 실제 지갑은 처음 연결 때 입력한 이름 */
+/** Display name of the session user. Guest wallet = sample name (Minji); real wallet = the name entered on first connect */
 export function sessionName(s: DemoState): string {
   if (!s.wallet || s.wallet === SEED_ME.wallet) return SEED_ME.name;
   return s.profiles?.[s.wallet]?.name ?? (s.mode === "service" ? "" : SEED_ME.name);
 }
 
-/** 실제 지갑으로 연결했는데 아직 이름을 정하지 않았는지 */
+/** Connected with a real wallet but no display name yet */
 export function needsDisplayName(s: DemoState): boolean {
   return !!s.wallet && s.wallet !== SEED_ME.wallet && !s.profiles?.[s.wallet];
 }
 
-/** 서비스 모드 세션인지 (실제 지갑 + 서버) */
+/** Whether this is a service-mode session (real wallet + server) */
 export function isServiceSession(s: DemoState | null = state): boolean {
   return !!s && s.mode === "service" && !!s.wallet;
 }
 
-/** 데이터상 "나"의 지갑. 서비스 모드는 연결된 지갑, 데모·목업은 시드의 ME */
+/** Wallet of "me" in the data. Service mode = the connected wallet; guest mode = the sample ME */
 function meWallet(s: DemoState | null = state): string {
   return s && isServiceSession(s) ? s.wallet! : SEED_ME.wallet;
 }
 
 /**
- * 화면이 쓰는 "나". 서비스 모드에서는 실제 연결된 지갑과 그 표시 이름, 그 밖에는 시드의 Minji.
- * 값은 저장소 상태를 따라 바뀐다 (상태가 바뀌면 useDemo 구독으로 다시 렌더링된다).
+ * "Me" as used by the screens: the connected wallet and its display name in service mode, otherwise the sample Minji.
+ * Values follow the store state (state changes re-render through the useDemo subscription).
  */
 export const ME: Person = {
   get wallet() {
@@ -228,25 +228,25 @@ export const ME: Person = {
   },
 };
 
-/** 목업 데이터의 "나"(ME 멤버)를 세션 이름으로 바꾼다. 데모·목업에서는 데이터상 나는 항상 시드의 ME다 */
+/** Renames "me" (the ME member) to the session name. In guest mode "me" is always the sample ME */
 function applySessionName(s: DemoState) {
   const name = sessionName(s);
   const me = meWallet(s);
   if (name) for (const p of s.projects) for (const m of p.members) if (m.wallet === me) m.name = name;
 }
 
-/** 서버 저장 실패는 알림으로만 알린다 (화면 상태는 유지) */
+/** Server save failures are only reported as a notification (the screen state is kept) */
 function persist(promise: Promise<unknown>, what: string) {
   promise.catch((e: Error) => notify(`${what} was not saved to the server: ${e.message}`));
 }
 
-// ---------- 내부 헬퍼 ----------
+// ---------- Internal helpers ----------
 
 function rid(prefix: string) {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** 태스크 id. 서비스 모드는 서버 저장용 uuid */
+/** Task id. Service mode uses a uuid for the server */
 export function newTaskId() {
   return isServiceSession() ? crypto.randomUUID() : rid("t");
 }
@@ -259,7 +259,7 @@ function others(p: Project): Member[] {
   return p.members.filter((m) => m.wallet !== meWallet());
 }
 
-/** 데모용 "무임승차자": 나를 뺀 마지막 멤버. 시뮬레이션에서 아무것도 하지 않는다 */
+/** Guest-mode "free rider": the last member other than me. Does nothing in simulations */
 function freeRider(p: Project): Member | undefined {
   const o = others(p);
   return o.length > 1 ? o[o.length - 1] : undefined;
@@ -275,7 +275,7 @@ function submissionFor(task: Task, at: number): Submission {
   };
 }
 
-/** 나와 담당자를 제외한 팀원이 승인한 것으로 채운다. 기준을 채우면 완료 */
+/** Fills in approvals from teammates other than me and the assignee. Completes the task when the threshold is met */
 function simulateApprovals(p: Project, task: Task, at: number) {
   const need = requiredApprovals(p);
   for (const m of p.members) {
@@ -294,20 +294,20 @@ function completeIfApproved(p: Project, task: Task, at: number) {
   }
 }
 
-/** 서명 완료 → 진행 시작. 팀원 진행 상황을 데모용으로 채운다 */
+/** All signed → work starts. Fills in teammates' progress for guest mode */
 function activate(p: Project, at: number) {
   p.status = "active";
   for (const t of p.tasks) {
     Object.assign(t, { status: "ready", submission: null, reviews: [], feedback: null, doneAt: null, approvedBy: [] });
   }
-  if (isServiceSession()) return; // 서비스 모드: 실제 팀원의 진행을 지어내지 않는다
+  if (isServiceSession()) return; // service mode: never invent real teammates' progress
   const rider = freeRider(p);
   others(p).forEach((m, i) => {
     if (m.wallet === rider?.wallet) return;
     const ts = p.tasks.filter((t) => t.assignee === m.wallet);
     ts.forEach((t, j) => {
       if (i === 0 && j === 0) {
-        // 첫 번째 팀원의 첫 태스크: 제출 + 1명 승인 → 내 검토(S13)를 기다린다
+        // First teammate's first task: submitted + 1 approval → waits for my review (S13)
         t.status = "review";
         t.submission = submissionFor(t, at - DAY / 2);
         const reviewer = p.members.find((x) => x.wallet !== t.assignee && x.wallet !== meWallet() && x.wallet !== rider?.wallet)
@@ -322,17 +322,17 @@ function activate(p: Project, at: number) {
   });
 }
 
-// ---------- 액션 ----------
+// ---------- Actions ----------
 
-// ---------- 서비스 모드: 온체인 연동 ----------
-// 순서: 오프체인 내용 저장(서버) → 지갑 트랜잭션 → 서버 확정(/api/sync가 온체인을 직접 확인) → 온체인 재조회.
-// 서버 확정이 실패해도 트랜잭션은 다시 보내지 않는다 (pendingSyncs에 넣고 확정만 재시도).
+// ---------- Service mode: on-chain integration ----------
+// Order: save off-chain content (server) → wallet transaction → server confirmation (/api/sync verifies on-chain) → re-read the chain.
+// If server confirmation fails, the transaction is never resent (it goes to pendingSyncs and only the confirmation is retried).
 
-/** 정리 기간 (초). 목업과 같은 2일 */
+/** Cleanup period (seconds). 2 days, same as guest mode */
 const CLEANUP_SECS = 2 * 86_400;
 
 let chainApi: NfrzApi | null = null;
-/** AppShell(ServiceAuth)이 연결된 지갑으로 만든 NfrzApi를 넘긴다 */
+/** AppShell (ServiceAuth) passes in the NfrzApi built with the connected wallet */
 export function setChainApi(next: NfrzApi | null) {
   chainApi = next;
 }
@@ -350,7 +350,7 @@ function onChainPda(p: Project | undefined): string {
   return p.pda;
 }
 
-/** 온체인 Project·Task 조회. RPC 실패면 undefined (마지막으로 알던 값 유지) */
+/** Reads the on-chain Project and Tasks. undefined if the RPC fails (keep the last known values) */
 async function loadChain(pda: string): Promise<[ProjectView | null | undefined, TaskView[]]> {
   if (!chainApi) return [undefined, []];
   try {
@@ -368,7 +368,7 @@ function upsert(s: DemoState, d: ProjectDetailDto, view: ProjectView | null | un
   else s.projects.unshift(merged);
 }
 
-/** 프로젝트 하나를 서버(오프체인) + 온체인에서 다시 읽는다 */
+/** Re-reads one project from the server (off-chain) and the chain */
 async function refreshProject(id: string) {
   const d = await api.project(id);
   const [view, tasks] = await loadChain(d.projectPda);
@@ -386,7 +386,7 @@ function dropJob(job: SyncJob) {
   if (getSnapshot().pendingSyncs?.some((j) => sameJob(j, job))) update((s) => void (s.pendingSyncs = s.pendingSyncs!.filter((j) => !sameJob(j, job))));
 }
 
-/** 서버 확정. 409(아직 온체인 미확인)·네트워크 오류면 큐에 남겨 나중에 다시 확인, 그 밖의 거부는 버리고 알린다 */
+/** Server confirmation. On 409 (not on-chain yet) or network errors, queue and retry later; other rejections are dropped and reported */
 async function syncTx(job: SyncJob): Promise<boolean> {
   try {
     if (job.removed) await api.sync({ kind: job.kind, id: job.id, action: "removed", txSignature: job.txSignature });
@@ -407,7 +407,7 @@ async function syncTx(job: SyncJob): Promise<boolean> {
   }
 }
 
-/** 트랜잭션 + 알림 (+ 서버 확정). 확인 지연(TxTimeout)이면 서명으로 확정만 나중에 재시도한다 */
+/** Transaction + notifications (+ server confirmation). On TxTimeout, only the confirmation is retried later using the signature */
 async function sendTx(label: string, run: () => Promise<string>, job?: Omit<SyncJob, "txSignature">): Promise<string> {
   notify(`${label}: approve in your wallet…`);
   let sig: string;
@@ -425,7 +425,7 @@ async function sendTx(label: string, run: () => Promise<string>, job?: Omit<Sync
   return sig;
 }
 
-/** 이미 알림으로 보여 준 오류 (같은 오류를 두 번 알리지 않는다) */
+/** Errors already shown as a notification (never report the same error twice) */
 const SHOWN = new WeakSet<object>();
 function shown<E>(e: E): E {
   if (e && typeof e === "object") SHOWN.add(e);
@@ -433,14 +433,14 @@ function shown<E>(e: E): E {
 }
 
 /**
- * 화면이 await 하지 않는 액션용. 트랜잭션 오류는 sendTx가 이미 알렸고,
- * 그 밖의 오류(서버 저장 실패·검증·조회 실패)는 여기서 알린다 — 조용히 실패하지 않게.
+ * For actions the screens do not await. Transaction errors were already reported by sendTx;
+ * other errors (server save, validation, reads) are reported here — nothing fails silently.
  */
 function fire(p: Promise<unknown>, label = "Action") {
   void run(p, label);
 }
 
-/** await 하는 화면용: 성공하면 true, 실패하면 이유를 알리고 false */
+/** For screens that await: true on success; on failure reports the reason and returns false */
 async function run(p: Promise<unknown>, label: string): Promise<boolean> {
   try {
     await p;
@@ -451,7 +451,7 @@ async function run(p: Promise<unknown>, label: string): Promise<boolean> {
   }
 }
 
-/** 진행 중인 동작 (같은 버튼을 다시 눌러 트랜잭션이 두 번 나가지 않게) */
+/** Actions in progress (so pressing the same button again does not send a second transaction) */
 const inFlight = new Set<string>();
 function once(key: string, start: () => Promise<boolean>): Promise<boolean> {
   if (inFlight.has(key)) {
@@ -462,7 +462,7 @@ function once(key: string, start: () => Promise<boolean>): Promise<boolean> {
   return start().finally(() => inFlight.delete(key));
 }
 
-/** AI 초안·편집기에서 저장한 태스크 1개를 온체인에 올린다 (새로 만들기 또는 수정) */
+/** Puts one task saved from the AI draft or the editor on-chain (create or update) */
 async function saveTaskOnChain(id: string, task: Task, label: string) {
   const p = findProject(id);
   const pda = onChainPda(p);
@@ -477,7 +477,7 @@ async function saveTaskOnChain(id: string, task: Task, label: string) {
     notify(`This project already created ${NFR_LIMITS.maxTasks} tasks on-chain (deleted ones count too). No more tasks can be added.`);
     throw shown(new NfrzError("TooManyTasks"));
   }
-  // 화면에는 바로 보여 준다 (온체인 전이면 담당자·포인트는 이 브라우저의 입력값)
+  // Show it immediately (before it is on-chain, assignee and points are this browser's input)
   updateProject(id, (q) => {
     const i = q.tasks.findIndex((t) => t.id === task.id);
     if (i >= 0) q.tasks[i] = { ...task, chain: q.tasks[i].chain };
@@ -512,7 +512,7 @@ async function removeTaskEverywhere(id: string, t: Task) {
   }
 }
 
-/** 서비스 모드 동작. 상태를 바꾸는 버튼은 모두 실제 트랜잭션을 보내고, 끝나면 온체인을 다시 읽는다 */
+/** Service-mode actions. Every state-changing button sends a real transaction and re-reads the chain afterwards */
 const onchain = {
   async createOnChain(id: string) {
     const pc = getSnapshot().pendingCreates?.[id];
@@ -565,12 +565,12 @@ const onchain = {
     await removeTaskEverywhere(id, t).finally(() => refreshProject(id).catch(() => {}));
   },
 
-  /** 초안 적용: 기존 태스크를 지우고 초안 태스크를 하나씩 온체인에 만든다 (태스크마다 지갑 승인) */
+  /** Apply draft: remove the existing tasks and create the draft tasks on-chain one by one (one wallet approval per task) */
   async applyDraft(id: string) {
     const p = findProject(id);
     const draft = p?.draft;
     if (!p || !draft || p.status !== "agreement" || !p.chain) return;
-    // 온체인 task_count는 삭제해도 줄지 않는다 → 기존 태스크를 지우기 전에 누적 한도를 먼저 확인
+    // On-chain task_count never decreases → check the cumulative limit before removing existing tasks
     const after = p.chain.taskCount + draft.tasks.length;
     if (after > NFR_LIMITS.maxTasks) {
       notify(
@@ -588,7 +588,7 @@ const onchain = {
     }
   },
 
-  /** 합의서 제안: 서버가 온체인 태스크로 해시를 계산해 기록하고, 클라이언트도 같은 값으로 다시 계산해 확인한 뒤 제안한다 */
+  /** Propose: the server computes and records the hash from on-chain tasks; the client recomputes it and proposes only if they match */
   async propose(id: string) {
     const p = findProject(id);
     const pda = onChainPda(p);
@@ -609,14 +609,14 @@ const onchain = {
     }
   },
 
-  /** 서명: 온체인 태스크로 해시를 다시 계산해 온체인·서버 합의서와 모두 같을 때만 서명한다 */
+  /** Sign: recompute the hash from on-chain tasks and sign only if it matches both the on-chain and server agreement */
   async sign(id: string) {
     const pda = onChainPda(findProject(id));
     try {
       const [view, tasks] = await loadChain(pda);
       if (!view) throw new NfrzError("NotFound", "Could not read the project on-chain.");
       const hash = await agreementHashFromChain(view, tasks);
-      // 온체인 해시 = 온체인 태스크로 다시 계산한 해시여야 서명한다. 서버 합의서 기록은 읽을 수 있을 때만 함께 비교
+      // Sign only if the on-chain hash equals the hash recomputed from on-chain tasks. The server record is compared when it can be read
       const d = await api.project(id).catch(() => null);
       if (hash !== view.agreementHash || (d?.agreement && d.agreement.agreementHash !== hash)) {
         notify("The agreement on-chain does not match the current tasks. Don't sign — request changes instead.");
@@ -643,7 +643,7 @@ const onchain = {
     if (!t?.chain) throw new NfrzError("NotFound", "This task is not on-chain.");
     try {
       const sub = await api.submit(id, taskId, { url: submission.url, note: submission.note, fileName: submission.fileName, checked: submission.checked });
-      // 첨부 파일은 트랜잭션 전에 올린다 (실패하면 제출 트랜잭션을 보내지 않는다)
+      // Upload the attachment before the transaction (if it fails, the submit transaction is not sent)
       if (file) await api.uploadSubmissionFile(id, taskId, sub.id, file);
       await sendTx("Submit task", () => chain().submitTask(t.chain!.address, sub.submissionHash), { kind: "submission", id: sub.id });
     } finally {
@@ -655,7 +655,7 @@ const onchain = {
     const t = findProject(id)?.tasks.find((x) => x.id === taskId);
     if (!t?.chain) throw new NfrzError("NotFound", "This task is not on-chain.");
     try {
-      // 사유는 서버에 먼저 저장하고(제출 기록이 있을 때), 투표는 온체인 review_task
+      // Save the reason on the server first (when there is a submission record); the vote itself is the on-chain review_task
       const reviewId = t.submission?.id ? (await api.review(id, taskId, { submissionId: t.submission.id, decision, reason: reason.trim() })).id : null;
       await sendTx(decision === "approved" ? "Approve" : "Request changes", () => chain().reviewTask(t.chain!.address, decision === "approved"), reviewId ? { kind: "review", id: reviewId } : undefined);
     } finally {
@@ -668,7 +668,7 @@ const onchain = {
     await sendTx(label, () => run(pda)).finally(() => refreshProject(id).catch(() => {}));
   },
 
-  /** 시작 전 취소·보증금 반환. 아직 취소되지 않았으면 같은 트랜잭션에서 cancel_project → withdraw_deposit */
+  /** Cancel before start and withdraw the deposit. If not cancelled yet, cancel_project → withdraw_deposit in one transaction */
   async cancelAndWithdraw(id: string) {
     const p = findProject(id);
     const pda = onChainPda(p);
@@ -693,32 +693,32 @@ export interface CreateProjectInput {
   teamSize: number;
   deadlineDays: number;
   depositWindowHours: number;
-  /** 서비스 모드: 1인 보증금 (lamports). 있으면 depositUnits 대신 쓴다 */
+  /** Service mode: deposit per person (lamports). Used instead of depositUnits when set */
   depositLamports?: bigint;
-  /** 서비스 모드 시연용 시간(초). 있으면 일·시간 단위 대신 쓴다 (실제 온체인 시간 검증을 그대로 받는다) */
+  /** Service mode custom timing (seconds). Used instead of days/hours when set (real on-chain time checks still apply) */
   demoTiming?: { depositSecs: number; deadlineSecs: number; cleanupSecs: number };
 }
 
 export const actions = {
   /**
-   * 세션 시작. address = 실제 지갑 주소(S1에서 지갑 연결) 또는 생략 시 데모 지갑.
-   * 화면 데이터의 "나"는 지갑과 관계없이 시드의 Minji(ME)다 — 체인 연동 전까지 목업 데이터를 그대로 쓰기 위함.
+   * Starts a session. address = a real wallet address (connected on S1), or omitted for the guest wallet.
+   * In guest mode, "me" in the data is always the sample Minji (ME), regardless of the wallet.
    */
   connect(address: string = SEED_ME.wallet) {
     const cur = getSnapshot();
-    // 서비스 모드: 실제 지갑마다 따로 저장된 상태(시드 없음)로 바꾼다
+    // Service mode: switch to the state stored for this real wallet (no sample data)
     if (SERVICE_ENABLED && address !== SEED_ME.wallet) {
       if (cur.mode !== "service" || cur.wallet !== address) commit(loadService(address));
       return;
     }
-    // 데모·목업: 서비스 모드에서 넘어오면 데모 상태를 다시 읽는다
+    // Guest mode: reload the guest state when coming from service mode
     const next = cur.mode === "service" ? loadDemo() : structuredClone(cur);
     next.wallet = address;
     applySessionName(next);
     commit(next);
   },
 
-  /** 지갑의 표시 이름 저장 (처음 연결 시). 현재 세션 지갑이면 화면의 "나"에도 바로 반영 */
+  /** Saves the wallet's display name (on first connect). Applied to "me" immediately if it is the session wallet */
   setDisplayName(address: string, name: string) {
     update((s) => {
       s.profiles = { ...s.profiles, [address]: { name: name.trim() } };
@@ -726,13 +726,13 @@ export const actions = {
     });
   },
 
-  /** 서비스 모드는 서버(DB)에 먼저 저장하고 성공하면 반영한다. 실패하면 예외 */
+  /** Service mode saves to the server (DB) first and applies on success. Throws on failure */
   async saveDisplayName(address: string, name: string) {
     if (isServiceSession() && getSnapshot().wallet === address) {
       try {
         await api.saveProfile(name.trim());
       } catch (e) {
-        // 서버(DB·세션 키)가 설정되지 않았으면 이 브라우저에만 저장하고 알린다. 그 밖의 오류는 화면에 보여 준다
+        // If the server (DB or session key) is not configured, save in this browser only and notify. Other errors are shown on screen
         if (!(e instanceof ApiError && (e.status === 503 || e.status === 0))) throw e;
         notify("Server unavailable — your name is saved in this browser only.");
       }
@@ -752,8 +752,8 @@ export const actions = {
   },
 
   /**
-   * 서비스 모드: 서버의 오프체인 데이터(내가 멤버인 프로젝트)를 불러와 합친다.
-   * 온체인 값은 연동 전까지 로컬 임시 값을 유지한다.
+   * Service mode: loads the server's off-chain data (projects I am a member of) and merges it
+   * with the on-chain accounts read through the chain API.
    */
   async syncFromServer(profileName?: string | null) {
     if (!isServiceSession()) return;
@@ -761,49 +761,49 @@ export const actions = {
     const list = await api.listProjects();
     const details: ProjectDetailDto[] = await Promise.all(list.map((p) => api.project(p.id)));
     const chains = await Promise.all(details.map((d) => loadChain(d.projectPda)));
-    if (getSnapshot().wallet !== wallet) return; // 그사이 지갑이 바뀜
+    if (getSnapshot().wallet !== wallet) return; // the wallet changed meanwhile
     update((s) => {
       if (profileName) s.profiles = { ...s.profiles, [wallet]: { name: profileName } };
       const ids = new Set(details.map((d) => d.id));
-      // 서버에 없는 로컬 프로젝트(접근 권한을 잃었거나 지워짐)는 지운다
+      // Drop local projects the server no longer returns (access lost or deleted)
       s.projects = s.projects.filter((p) => ids.has(p.id));
       details.forEach((d, i) => upsert(s, d, chains[i][0], chains[i][1]));
       applySessionName(s);
     });
   },
 
-  /** 서비스 모드 주기적 재조회: 팀원이 다른 브라우저에서 한 입금·서명·제출·승인을 반영하고, 밀린 서버 확정을 다시 시도한다 */
+  /** Service-mode polling: picks up deposits, signatures, submissions and approvals made in other browsers, and retries pending confirmations */
   async poll() {
     if (!isServiceSession()) return;
     for (const job of getSnapshot().pendingSyncs ?? []) await syncTx(job);
     await actions.syncFromServer();
   },
 
-  /** S5 (서비스 모드): 온체인 생성이 안 된 프로젝트를 다시 생성 (팀장) */
+  /** S5 (service mode): create a project on-chain again when the first attempt failed (leader) */
   retryCreateOnChain(id: string) {
     fire(onchain.createOnChain(id), "Create project");
   },
 
-  /** S5·S7·S10 (서비스 모드): 시작 전 마감이 지난 프로젝트 취소 + 내 보증금 반환 */
+  /** S5·S7·S10 (service mode): cancel a project whose pre-start deadline passed + withdraw my deposit */
   cancelAndWithdraw(id: string) {
     fire(onchain.cancelAndWithdraw(id), "Cancel & withdraw");
   },
 
-  /** S5 (서비스 모드): 보증금을 넣고 온체인 멤버로 참여 */
+  /** S5 (service mode): deposit and join as an on-chain member */
   deposit(id: string) {
     fire(onchain.deposit(id), "Deposit");
   },
 
-  /** 서비스 모드: 초대 링크 수락 → 프로젝트 오프체인 데이터를 받아 온다. 프로젝트 id를 돌려준다 */
+  /** Service mode: accept an invite link → fetch the project's off-chain data. Returns the project id */
   async acceptInvite(code: string): Promise<string> {
     const { projectId } = await api.acceptInvite(code);
     await refreshProject(projectId);
     return projectId;
   },
 
-  /** 데모 데이터를 처음 상태로 되돌린다 (연결은 유지) */
+  /** Resets the guest data to its initial state (stays connected) */
   reset() {
-    if (isServiceSession()) return; // 서비스 모드에는 시드가 없다
+    if (isServiceSession()) return; // service mode has no sample data
     const prev = getSnapshot();
     const fresh = seedState(Date.now());
     fresh.wallet = prev.wallet;
@@ -817,8 +817,8 @@ export const actions = {
   },
 
   /**
-   * S3 (서비스 모드): 서버에 프로젝트(이름·설명, project_id·PDA·meta_hash)와 초대 링크를 만든 뒤
-   * 지갑으로 create_project(보증금 입금)를 보낸다. 트랜잭션이 실패해도 프로젝트는 "온체인 미확정"으로 남고 S5에서 다시 시도한다.
+   * S3 (service mode): creates the project on the server (name, description, project_id, PDA, meta_hash) and an invite link,
+   * then sends create_project (with the deposit) from the wallet. If the transaction fails, the project stays "not on-chain" and S5 can retry.
    */
   async createProjectService(input: CreateProjectInput, origin: string): Promise<Project & { inviteUrl: string }> {
     const lamports = input.depositLamports ?? BigInt(input.depositUnits);
@@ -838,7 +838,7 @@ export const actions = {
     });
     await refreshProject(dto.id);
     updateProject(dto.id, (p) => void (p.inviteCode = invite.code));
-    await onchain.createOnChain(dto.id).catch(() => {}); // 실패는 알림으로 알렸다. S5에서 재시도
+    await onchain.createOnChain(dto.id).catch(() => {}); // failure was already reported; retry from S5
     return { ...findProject(dto.id)!, inviteUrl: inviteUrl(invite.code, origin) };
   },
 
@@ -883,9 +883,9 @@ export const actions = {
     update((s) => void (s.invitations = s.invitations.filter((i) => i.projectId !== id)));
   },
 
-  // S5 데모: 남은 자리를 팀원으로 채우고 모두 입금 처리
+  // S5 guest mode: fill the open seats with teammates and mark everyone as paid
   simulateDeposits(id: string) {
-    if (isServiceSession()) return; // 서비스 모드에는 가상 동작이 없다
+    if (isServiceSession()) return; // service mode has no simulated actions
     updateProject(id, (p) => {
       p.members.forEach((m) => (m.paid = true));
       for (const person of DEMO_TEAMMATES) {
@@ -933,8 +933,8 @@ export const actions = {
   },
 
   /**
-   * S8 → S9. 데모·목업은 로컬 규칙(generateDraft), 서비스 모드는 서버의 AI API.
-   * AI가 실패하면 예외를 던진다 — 로컬 템플릿 결과로 대신하지 않는다.
+   * S8 → S9. Guest mode uses local rules (generateDraft); service mode calls the server's AI API.
+   * Throws if the AI fails — never replaced with a local template result.
    */
   async requestDraft(id: string, input: DraftInput, regenerationsLeft = 2) {
     if (!isServiceSession()) {
@@ -957,7 +957,7 @@ export const actions = {
     });
   },
 
-  /** S9 재생성 (남은 횟수 1 차감). 서비스 모드는 AI를 다시 호출한다 */
+  /** S9 regenerate (uses one of the remaining attempts). Service mode calls the AI again */
   async requestRegenerate(id: string, mode: "even" | "strengths" | "fewer") {
     if (!isServiceSession()) {
       actions.regenerateDraft(id, mode);
@@ -1000,7 +1000,7 @@ export const actions = {
     if (isServiceSession() && d?.serverId) persist(api.saveDraft(id, draftToDto(d)), "Draft edit");
   },
 
-  /** 초안을 합의서 편집(S7)에 적용한다. 온체인 등록·팀 합의를 대신하지 않는다 */
+  /** Applies the draft to the agreement editor (S7). It does not replace on-chain registration or the team's agreement */
   applyDraft(id: string) {
     if (isServiceSession()) return fire(onchain.applyDraft(id), "Apply draft");
     updateProject(id, (p) => {
@@ -1010,14 +1010,14 @@ export const actions = {
     });
   },
 
-  // S7 → S10. 데모: 나와 마지막 팀원을 뺀 팀원은 바로 서명한 것으로 둔다
+  // S7 → S10. Guest mode: teammates other than me and the last one are marked as already signed
   sendForSignature(id: string) {
     if (isServiceSession()) return fire(onchain.propose(id));
     updateProject(id, (p) => {
       if (p.status !== "agreement") return;
       p.status = "signing";
       const o = others(p);
-      // 데모: 일부 팀원이 이미 서명한 것으로 둔다
+      // Guest mode: some teammates have already signed
       p.members.forEach((m) => (m.signed = m.wallet !== ME.wallet && o.length > 1 && m.wallet !== o[o.length - 1].wallet));
     });
   },
@@ -1065,7 +1065,7 @@ export const actions = {
         started = true;
       }
     });
-    // 서비스 모드: 팀원 화면에도 "진행 중"으로 보이도록 서버에 기록 (온체인 상태는 아님)
+    // Service mode: record it on the server so teammates also see it "in progress" (not an on-chain state)
     if (started && isServiceSession()) fire(api.startTask(id, taskId), "Start task");
   },
 
@@ -1082,7 +1082,7 @@ export const actions = {
     });
   },
 
-  /** 데모: 내 제출을 팀원들이 승인한다 */
+  /** Guest mode: teammates approve my submission */
   simulateReviews(id: string, taskId: string) {
     if (isServiceSession()) return;
     const at = Date.now();
@@ -1110,14 +1110,14 @@ export const actions = {
     });
   },
 
-  // S11 → S14. 데모: 무임승차자를 뺀 팀원의 남은 일은 마감 전에 끝낸 것으로 둔다
+  // S11 → S14. Guest mode: teammates other than the free rider finish their remaining work before the deadline
   endWorkPeriod(id: string) {
     if (isServiceSession()) return fire(onchain.simple(id, "End work period", (pda) => chain().endWorkPeriod(pda)));
     const at = Date.now();
     updateProject(id, (p) => {
       if (p.status !== "active") return;
       const rider = freeRider(p);
-      // 서비스 모드는 팀원의 남은 일을 지어내지 않는다
+      // Service mode never invents teammates' remaining work
       for (const t of isServiceSession() ? [] : p.tasks) {
         if (t.assignee === ME.wallet || t.assignee === rider?.wallet) continue;
         if (t.status === "ready" || t.status === "progress") {
@@ -1165,9 +1165,9 @@ export const actions = {
 export const DEFAULT_DEPOSIT_UNITS = 10 * USDC;
 
 /**
- * 상태를 바꾸는 버튼용 (await 가능). 서비스 모드는 트랜잭션·재조회가 끝난 뒤 성공 여부를 돌려주므로,
- * 화면은 성공했을 때만 다음 화면으로 이동한다 (지갑 승인 중에 다음 단계 화면이 "이용할 수 없음"으로 보이지 않게).
- * 데모·목업은 기존 actions를 그대로 부르고 바로 true.
+ * For state-changing buttons (awaitable). In service mode it resolves after the transaction and re-read finish,
+ * so screens navigate only on success (the next screen never shows "not available" behind the wallet prompt).
+ * Guest mode calls the existing actions and resolves true immediately.
  */
 const demo = (f: () => void) => {
   f();
@@ -1182,7 +1182,7 @@ export const perform = {
   submitTask: (id: string, taskId: string, s: Omit<Submission, "at">, file?: File | null) =>
     isServiceSession() ? once(`submit:${taskId}`, () => run(onchain.submit(id, taskId, s, file), "Submit task")) : demo(() => actions.submitTask(id, taskId, s)),
 
-  /** 첨부 파일 내려받기 주소 (서비스 모드, 서버에 저장된 경우만) */
+  /** Attachment download URL (service mode, only when the file is stored on the server) */
   submissionFileUrl: (projectId: string, taskId: string, s: Submission | null): string | null =>
     isServiceSession() && s?.id && s.hasFile ? api.submissionFileUrl(projectId, taskId, s.id) : null,
   reviewTask: (id: string, taskId: string, decision: "approved" | "rejected", reason: string) =>
@@ -1193,8 +1193,8 @@ export const perform = {
   claim: (id: string) => (isServiceSession() ? once(`claim:${id}`, () => run(onchain.simple(id, "Claim settlement", (pda) => chain().claimSettlement(pda)), "Claim settlement")) : demo(() => actions.claim(id))),
 
   /**
-   * 실제 초대 링크. 서비스 모드에서 이 브라우저에 코드가 없으면 팀장은 서버에서 새로 발급받는다 (팀원은 null).
-   * 데모는 예전 표시용 주소.
+   * Real invite link. In service mode, if this browser has no code, the leader gets a new one from the server (members get null).
+   * Guest mode returns the display-only address.
    */
   async inviteLink(id: string, origin: string): Promise<string | null> {
     const p = findProject(id);

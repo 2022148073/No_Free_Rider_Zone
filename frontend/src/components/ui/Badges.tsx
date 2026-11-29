@@ -1,4 +1,4 @@
-// 아바타·상태 배지·토스트. 소유자: C (색 토큰은 D)
+// Avatars, status badges, toast. Owner: C (color tokens: D)
 "use client";
 
 import { isServiceSession, statusLabel, useToast, type ProjectStatus, type TaskStatus } from "@/lib/app";
@@ -14,7 +14,7 @@ const AVATAR_COLORS = [
   "bg-subcard text-ink-soft",
 ];
 
-/** index = 프로젝트 멤버 순서 (같은 사람은 같은 색) */
+/** index = order of the project's members (same person, same color) */
 export function Avatar({ name, index, size = "md" }: { name: string; index: number; size?: "sm" | "md" }) {
   return (
     <span
@@ -82,7 +82,7 @@ export function Chip({ children, tone = "default" }: { children: React.ReactNode
   );
 }
 
-/** 화면 하단 알림 (notify()로 띄운다) */
+/** Bottom-of-screen notification (shown with notify()) */
 export function Toaster() {
   const message = useToast();
   if (!message) return null;
@@ -96,13 +96,12 @@ export function Toaster() {
   );
 }
 
-/** 데모 시뮬레이션 버튼 묶음 (실제 서비스에는 없음을 표시) */
+/** Bar of simulation buttons for guest mode */
 export function DemoBar({ children, note }: { children: React.ReactNode; note?: string }) {
-  // 서비스 모드(실제 지갑 + 온체인)에서는 가상 동작(Simulate …)을 쓸 수 없다
+  // Not available in service mode (real wallet + chain)
   if (isServiceSession()) return null;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line-strong px-3 py-2.5 text-xs text-ink-dim">
-      <span className="rounded bg-subcard px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">Demo</span>
       {note && <span>{note}</span>}
       <div className="ml-auto flex flex-wrap gap-2">{children}</div>
     </div>

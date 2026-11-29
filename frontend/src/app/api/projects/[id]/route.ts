@@ -1,4 +1,4 @@
-// GET /api/projects/:id → 오프체인 상세 (멤버만) / PATCH {name, description} → 팀장, 온체인 등록 전만. 소유자: C
+// GET /api/projects/:id → off-chain detail (members only) / PATCH {name, description} → leader only, before it is on-chain. Owner: C
 import { handle, json, readJson, requireDb, requireSession, str, uuid } from "@/server/http";
 import { getProjectDetail, updateProjectMeta } from "@/server/repo";
 

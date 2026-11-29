@@ -1,6 +1,6 @@
-// 시작 전 취소·보증금 반환. 명세: docs/INTERFACE.md
-// 시작(Active) 전에 마감 조건이 지나면 누구나 취소할 수 있고(팀장이 응답하지 않아도 된다),
-// 예치한 멤버가 각자 자기 보증금만 한 번 돌려받는다. 지급은 vault::pay_out 하나로만 (paid_out ≤ pool, rent 보존).
+// Cancel before start and return deposits. Spec: docs/INTERFACE.md
+// Once a deadline condition passes before start (Active), anyone can cancel (no need for the leader to respond),
+// and each depositor gets back only their own deposit, once. Payouts only through vault::pay_out (paid_out ≤ pool, rent kept).
 
 use anchor_lang::prelude::*;
 
@@ -12,7 +12,7 @@ use crate::vault;
 
 use super::settle::{ClaimSettlement, ProjectClock};
 
-/// Recruiting·Agreement·Signing → Cancelled. 취소 후에는 참여·태스크·합의·제출 경로가 모두 상태 검사로 막힌다.
+/// Recruiting/Agreement/Signing → Cancelled. After cancelling, joining, tasks, agreement and submissions are all blocked by status checks.
 pub fn cancel_project(ctx: Context<ProjectClock>) -> Result<()> {
     let now = Project::now()?;
     let p = &mut ctx.accounts.project;
@@ -23,7 +23,7 @@ pub fn cancel_project(ctx: Context<ProjectClock>) -> Result<()> {
         NfrError::NotCancellable
     );
 
-    // 모집 중에는 풀이 아직 고정되지 않았다 → 실제 예치 합계로 고정해 반환 상한으로 쓴다
+    // While recruiting the pool is not locked yet → fix it to the actual deposits and use it as the payout cap
     if p.pool == 0 {
         p.pool = p
             .members
@@ -36,7 +36,7 @@ pub fn cancel_project(ctx: Context<ProjectClock>) -> Result<()> {
     Ok(())
 }
 
-/// 취소된 프로젝트에서 본인이 예치한 금액만 1회 반환 (claimed로 중복 방지, 금액 = deposited).
+/// Returns only what the caller deposited, once, from a cancelled project (claimed prevents repeats; amount = deposited).
 pub fn withdraw_deposit(ctx: Context<ClaimSettlement>) -> Result<()> {
     let member = ctx.accounts.member.key();
     let p = &mut ctx.accounts.project;

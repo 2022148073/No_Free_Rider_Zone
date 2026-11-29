@@ -1,6 +1,6 @@
 "use client";
 
-// S11·S14 상단의 팀 진행 현황 + 합의서 보기. 소유자: D
+// Team progress + agreement view at the top of S11 and S14. Owner: D
 
 import { useState } from "react";
 
@@ -58,7 +58,7 @@ function Bar({ value, thin }: { value: number; thin?: boolean }) {
   );
 }
 
-/** "View agreement →" 링크 + 서명된 합의서 요약 */
+/** "View agreement →" link + signed agreement summary */
 export function AgreementLink({ project }: { project: Project }) {
   const [open, setOpen] = useState(false);
   return (

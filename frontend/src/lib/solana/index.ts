@@ -1,4 +1,4 @@
-// 페이지·컴포넌트는 체인 관련 코드를 이 파일(`@/lib/solana`)에서만 import 한다. 소유자: C
+// Pages and components import chain code only from this file (`@/lib/solana`). Owner: C
 export * from "./config";
 export * from "./errors";
 export * from "./format";

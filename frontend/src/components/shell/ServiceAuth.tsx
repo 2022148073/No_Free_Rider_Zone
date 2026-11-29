@@ -1,7 +1,7 @@
 "use client";
 
-// 서비스 모드 로그인: 연결된 지갑의 서버 세션을 확인하고, 없으면 지갑 서명을 받아 로그인한 뒤 서버 데이터를 불러온다. 소유자: C
-// 지갑을 바꾸면(AppShell이 세션 지갑을 바꿈) 새 지갑으로 다시 확인한다.
+// Service-mode sign-in: checks the connected wallet's server session; if missing, signs in with a wallet signature, then loads server data. Owner: C
+// Switching wallets (AppShell switches the session wallet) checks again with the new wallet.
 
 import { useEffect, useRef } from "react";
 
@@ -11,10 +11,10 @@ import { actions, isServiceSession, notify, setChainApi, shortWallet, type DemoS
 import { checkSession, signIn, useAuthStatus, type AuthStatus } from "@/lib/backend/auth";
 import { useNfrz, useWalletConnection } from "@/lib/solana";
 
-/** 팀원이 다른 브라우저에서 한 입금·서명·제출·승인을 반영하는 재조회 주기 */
+/** Polling interval for picking up deposits, signatures, submissions and approvals made in other browsers */
 const POLL_MS = 8_000;
 
-/** 서비스 세션이면 로그인 상태를 관리하고 현재 상태를 돌려준다 (데모 세션은 null) */
+/** For service sessions, manages sign-in and returns the current status (null for guest sessions) */
 export function useServiceAuth(state: DemoState): AuthStatus | null {
   const status = useAuthStatus();
   const service = isServiceSession(state);
@@ -23,12 +23,12 @@ export function useServiceAuth(state: DemoState): AuthStatus | null {
   const warned = useRef<string | null>(null);
   const { api: chainApi } = useNfrz();
 
-  // 연결된 지갑으로 서명하는 체인 API를 저장소에 넘긴다 (조회·트랜잭션)
+  // Hand the store the chain API that signs with the connected wallet (reads and transactions)
   useEffect(() => {
     setChainApi(service ? chainApi : null);
   }, [service, chainApi]);
 
-  // 로그인된 동안 주기적으로 서버·온체인을 다시 읽는다 (탭이 보일 때만)
+  // While signed in, periodically re-read the server and the chain (only while the tab is visible)
   useEffect(() => {
     if (!service || status.kind !== "signed-in" || status.wallet !== wallet) return;
     const timer = setInterval(() => {
@@ -41,7 +41,7 @@ export function useServiceAuth(state: DemoState): AuthStatus | null {
     if (service && wallet) void checkSession(wallet);
   }, [service, wallet]);
 
-  // 로그인되면 한 번 서버 데이터를 불러온다
+  // Load server data once after sign-in
   useEffect(() => {
     if (!service || status.kind !== "signed-in" || status.wallet !== wallet || synced.current === wallet) return;
     synced.current = wallet;
@@ -59,7 +59,7 @@ export function useServiceAuth(state: DemoState): AuthStatus | null {
   return status.kind !== "idle" && "wallet" in status && status.wallet === wallet ? status : { kind: "checking", wallet: wallet! };
 }
 
-/** 지갑 소유 확인 (서명만, 트랜잭션·수수료 없음). 서명하기 전에는 닫을 수 없다 */
+/** Proves wallet ownership (signature only, no transaction or fee). Cannot be closed before signing */
 export function SignInDialog({ status, onDisconnect }: { status: Extract<AuthStatus, { kind: "needs-signature" | "signing" }>; onDisconnect: () => void }) {
   const wallet = useWalletConnection();
   const signing = status.kind === "signing";

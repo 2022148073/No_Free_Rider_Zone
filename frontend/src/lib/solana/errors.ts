@@ -1,5 +1,5 @@
-// 체인 에러를 앱 에러로 정리한다. 소유자: C
-// 페이지는 `e instanceof NfrzError`로 받아 `e.code`로 분기하고, 사용자 문구는 errorMessage(code)를 쓴다.
+// Maps chain errors to app errors. Owner: C
+// Pages catch `e instanceof NfrzError`, branch on `e.code`, and show errorMessage(code) to users.
 
 import type { ClientErrorName, NfrErrorName } from "./types";
 
@@ -9,7 +9,7 @@ export class NfrzError extends Error {
   constructor(
     public readonly code: NfrzErrorCode,
     message?: string,
-    /** 전송된 트랜잭션 (TxTimeout·TxFailed). 이 서명으로 상태를 확인하고 같은 요청을 다시 보내지 않는다 */
+    /** Transaction that was sent (TxTimeout, TxFailed). Check its status with this signature instead of resending */
     public readonly signature?: string,
   ) {
     super(message ?? MESSAGES[code] ?? code);

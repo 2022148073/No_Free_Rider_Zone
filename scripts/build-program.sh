@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 프로그램 빌드 후 IDL을 프런트로 복사한다. 소유자: A
+# Builds the program and copies the IDL to the frontend. Owner: A
 set -euo pipefail
 cd "$(dirname "$0")/../anchor"
 

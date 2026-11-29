@@ -1,5 +1,5 @@
-// POST /api/auth/verify {nonce, signature(base64)} → 서명 검증 후 세션 쿠키 발급. 소유자: C
-// 지갑 주소는 클라이언트 입력이 아니라 nonce를 발급할 때 저장한 문장에서 꺼낸다.
+// POST /api/auth/verify {nonce, signature(base64)} → verify the signature and issue the session cookie. Owner: C
+// The wallet address comes from the message stored when the nonce was issued, not from client input.
 import { consumeNonce, verifyWalletSignature } from "@/server/auth/siws";
 import { createSessionToken, sessionConfigured, setSessionCookie } from "@/server/auth/session";
 import { dbConfigured } from "@/server/db";

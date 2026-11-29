@@ -1,13 +1,13 @@
-// 금액·검토 기준 계산 (순수 함수). frontend/src/lib/app/rules.ts와 같은 규칙.
-// 계정과 무관하게 호스트에서 단위 테스트한다 (`cargo test --lib`).
+// Amount and review-threshold math (pure functions). Same rules as frontend/src/lib/app/rules.ts.
+// Unit tested on the host, independent of accounts (`cargo test --lib`).
 
-/// 승인 기준 = 담당자를 뺀 인원의 2/3 이상, 최소 1명 (4명 팀 → 3명 중 2명)
+/// Approval threshold = 2/3 of the members other than the assignee, at least 1 (4-person team → 2 of 3)
 pub fn required_approvals(member_count: usize) -> u32 {
     let others = member_count.saturating_sub(1) as u32;
     ((others * 2).div_ceil(3)).max(1)
 }
 
-/// 태스크 금액 = 풀 × 포인트 / 100 (내림). 나머지는 정산 풀로 간다
+/// Task value = pool × points / 100 (floor). The remainder goes to the settlement pool
 pub fn task_value(pool: u64, points: u16, total_points: u16) -> Option<u64> {
     if total_points == 0 {
         return None;
@@ -24,12 +24,12 @@ pub fn has_voted(mask: u8, member_index: usize) -> bool {
     member_index < 8 && mask & (1u8 << member_index) != 0
 }
 
-/// 자기 태스크를 모두 직접 끝낸 멤버 (정산 분배 대상)
+/// A member who finished all their own tasks themselves (settlement recipient)
 pub fn is_completer(points: u16, done_points: u16) -> bool {
     points > 0 && done_points == points
 }
 
-/// 정산금 몫. 마지막 수령자가 나눗셈 나머지까지 받아 합계가 settlement_pool과 같다
+/// Settlement share. The last claimant also gets the division remainder, so the total equals settlement_pool
 pub fn settlement_share(settlement_pool: u64, recipients: u8, claimed_recipients: u8, settlement_paid: u64) -> Option<u64> {
     if recipients == 0 || claimed_recipients >= recipients {
         return None;
@@ -41,9 +41,9 @@ pub fn settlement_share(settlement_pool: u64, recipients: u8, claimed_recipients
     }
 }
 
-/// 취소 조건 (시작 전에만):
-/// - 모집 중 정원 미달로 입금 마감이 지남 (now > deposit_deadline. 입금은 now <= deposit_deadline까지 가능)
-/// - Recruiting·Agreement·Signing에서 작업 마감이 지남 (정원은 찼지만 멤버 확정·합의가 끝나지 않음)
+/// Cancel conditions (only before start):
+/// - Recruiting and short of members after the deposit deadline (now > deposit_deadline; deposits are allowed while now <= deposit_deadline)
+/// - The work deadline passed in Recruiting, Agreement or Signing (team full but members not locked or agreement not finished)
 pub fn can_cancel(pre_start: bool, recruiting: bool, members: usize, team_size: u8, now: i64, deposit_deadline: i64, deadline: i64) -> bool {
     pre_start && ((recruiting && members < team_size as usize && now > deposit_deadline) || now >= deadline)
 }
@@ -54,16 +54,16 @@ mod tests {
 
     #[test]
     fn cancel_only_before_start_after_deadlines() {
-        // 정원 미달: 입금 마감 전 불가, 후 가능
+        // Short of members: not before the deposit deadline, allowed after
         assert!(!can_cancel(true, true, 1, 3, 100, 100, 500));
         assert!(can_cancel(true, true, 1, 3, 101, 100, 500));
-        // 정원 충족 모집 중: 작업 마감 전 불가, 후 가능 (팀장이 확정하지 않은 경우)
+        // Full but still recruiting: not before the work deadline, allowed after (the leader never locked)
         assert!(!can_cancel(true, true, 3, 3, 200, 100, 500));
         assert!(can_cancel(true, true, 3, 3, 500, 100, 500));
-        // Agreement·Signing: 작업 마감 후에만
+        // Agreement and Signing: only after the work deadline
         assert!(!can_cancel(true, false, 3, 3, 499, 100, 500));
         assert!(can_cancel(true, false, 3, 3, 500, 100, 500));
-        // 시작 후(Active 이후)는 언제든 불가
+        // Never after start (Active or later)
         assert!(!can_cancel(false, false, 3, 3, 10_000, 100, 500));
     }
 
@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn task_values_never_exceed_pool_and_remainder_goes_to_settlement() {
-        let pool = 40_000_000_001u64; // 나누어떨어지지 않는 풀
+        let pool = 40_000_000_001u64; // a pool that does not divide evenly
         let points = [34u16, 33, 33];
         let paid: u64 = points.iter().map(|&p| task_value(pool, p, 100).unwrap()).sum();
         assert!(paid <= pool);

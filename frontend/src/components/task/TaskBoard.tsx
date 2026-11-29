@@ -1,6 +1,6 @@
 "use client";
 
-// S11·S14의 칸반 보드 (Ready / In progress / Review / Done). 소유자: D
+// Kanban board for S11 and S14 (Ready / In progress / Review / Done). Owner: D
 
 import Link from "next/link";
 import { useState } from "react";
@@ -34,7 +34,7 @@ const LANES: { status: TaskStatus; label: string; dot: string; empty: [string, s
 
 interface BoardProps {
   project: Project;
-  /** 인수 가능한 카드를 눌렀을 때 (S14) */
+  /** When a takeover-eligible card is pressed (S14) */
   onTakeOver?: (task: Task) => void;
 }
 

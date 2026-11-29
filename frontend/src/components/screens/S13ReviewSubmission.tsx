@@ -1,6 +1,6 @@
 "use client";
 
-// S13 / Review submission. 팀원 제출물을 완료 기준으로 검토해 승인·반려한다. 2/3 승인 시 완료. 소유자: D
+// S13 / Review submission. Review a teammate's work against the completion criteria and approve or reject. Done at 2/3 approval. Owner: D
 
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -88,7 +88,7 @@ function ReviewDialog({ project: p, task: t }: { project: Project; task: Task })
 
         <section className="min-w-0 rounded-[14px] border border-line bg-panel p-4">
           <p className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-ink-dim">Submitted work</p>
-          {/* 제출 요약: 무엇을 했는지 (작업 메모) */}
+          {/* Submission summary: what was done (work note) */}
           <div className="mb-3.5 rounded-xl border border-line bg-subcard p-5">
             <h3 className="mb-1 text-[22px] font-bold tracking-tight">{t.title}</h3>
             <p className="mb-4 text-xs text-ink-muted">{s ? `Submitted by ${memberName(p, t.assignee)} · ${formatDateTime(s.at)}` : "No submission yet"}</p>
@@ -246,7 +246,7 @@ function ResultBox({ tone, num, label: text, sub }: { tone: string; num: string;
   );
 }
 
-/** 첨부 파일 이름 + 내려받기 (서버에 저장된 경우) */
+/** Attachment name + download (when stored on the server) */
 function AttachmentRow({ projectId, taskId, submission: s }: { projectId: string; taskId: string; submission: NonNullable<Task["submission"]> }) {
   const href = perform.submissionFileUrl(projectId, taskId, s);
   return (

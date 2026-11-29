@@ -1,4 +1,4 @@
-// POST: 제출 첨부 파일 업로드 (multipart "file", 최대 5MB, 제출자 본인) / GET: 내려받기 (프로젝트 멤버만). 소유자: C
+// POST: upload a submission attachment (multipart "file", up to 5 MB, the submitter only) / GET: download (project members only). Owner: C
 import { createHash } from "node:crypto";
 
 import { badRequest, handle, json, requireDb, requireSession, uuid } from "@/server/http";
@@ -31,7 +31,7 @@ export const GET = handle(async (_req: Request, ctx: Ctx) => {
   requireDb();
   const [projectId, taskId, submissionId] = await ids(ctx);
   const f = await getSubmissionFile(s.wallet, projectId, taskId, submissionId);
-  // 항상 첨부로 내려준다 (브라우저에서 바로 열지 않음 → 업로드한 HTML·스크립트가 실행되지 않게)
+  // Always served as an attachment (never opened in the browser → uploaded HTML or scripts cannot run)
   const ascii = f.name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
   return new Response(Buffer.from(f.data), {
     headers: {

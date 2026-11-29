@@ -1,4 +1,4 @@
-// POST /api/projects/:id/change-requests {note} → 합의서 변경 요청 사유 (request_changes와 함께). 소유자: C
+// POST /api/projects/:id/change-requests {note} → reason for an agreement change request (sent with request_changes). Owner: C
 import { handle, json, readJson, requireDb, requireSession, str, uuid } from "@/server/http";
 import { addChangeRequest } from "@/server/repo";
 

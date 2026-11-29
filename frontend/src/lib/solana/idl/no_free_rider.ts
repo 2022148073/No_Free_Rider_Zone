@@ -1176,7 +1176,7 @@ export type NoFreeRider = {
           {
             "name": "points",
             "docs": [
-              "원래 배정받은 포인트 (합의서 확정 후 고정)"
+              "Points originally assigned (fixed once the agreement is signed)"
             ],
             "type": "u16"
           },
@@ -1187,14 +1187,14 @@ export type NoFreeRider = {
           {
             "name": "donePoints",
             "docs": [
-              "원래 배정받은 태스크 중 본인이 끝낸 포인트"
+              "Points of the originally assigned tasks the member finished personally"
             ],
             "type": "u16"
           },
           {
             "name": "refunded",
             "docs": [
-              "승인된 태스크로 받은 금액 (인수 보상 포함)"
+              "Amount received from approved tasks (including takeover rewards)"
             ],
             "type": "u64"
           },
@@ -1209,7 +1209,7 @@ export type NoFreeRider = {
           {
             "name": "settlement",
             "docs": [
-              "claim_settlement로 받은 금액"
+              "Amount received through claim_settlement"
             ],
             "type": "u64"
           }
@@ -1255,7 +1255,7 @@ export type NoFreeRider = {
     {
       "name": "project",
       "docs": [
-        "프로젝트 = 보증금 금고. 예치된 lamports는 이 PDA 계정에 쌓인다 (rent-exempt 최소액 + 미지급 보증금)"
+        "Project = deposit vault. Deposited lamports accumulate in this PDA account (rent-exempt minimum + unpaid deposits)"
       ],
       "type": {
         "kind": "struct",
@@ -1267,14 +1267,14 @@ export type NoFreeRider = {
           {
             "name": "projectId",
             "docs": [
-              "생성자가 고르는 id (오프체인 DB의 프로젝트 키로도 쓴다)"
+              "id chosen by the creator (also the project key in the off-chain DB)"
             ],
             "type": "u64"
           },
           {
             "name": "metaHash",
             "docs": [
-              "오프체인 프로젝트 정보(이름·설명 등)의 sha256"
+              "sha256 of the off-chain project info (name, description, ...)"
             ],
             "type": {
               "array": [
@@ -1286,7 +1286,7 @@ export type NoFreeRider = {
           {
             "name": "depositLamports",
             "docs": [
-              "1인 보증금"
+              "Deposit per person"
             ],
             "type": "u64"
           },
@@ -1309,70 +1309,70 @@ export type NoFreeRider = {
           {
             "name": "depositDeadline",
             "docs": [
-              "이 시각까지 참여(입금) 가능"
+              "Joining (depositing) is allowed until this time"
             ],
             "type": "i64"
           },
           {
             "name": "deadline",
             "docs": [
-              "작업 마감. 이후 end_work_period로 정리 기간 시작"
+              "Work deadline. After it, end_work_period starts the cleanup period"
             ],
             "type": "i64"
           },
           {
             "name": "cleanupPeriod",
             "docs": [
-              "정리 기간 길이 (초)"
+              "Cleanup period length (seconds)"
             ],
             "type": "i64"
           },
           {
             "name": "cleanupEndsAt",
             "docs": [
-              "정리 기간 종료 시각 (Cleanup 진입 시 설정)"
+              "End of the cleanup period (set when entering Cleanup)"
             ],
             "type": "i64"
           },
           {
             "name": "pool",
             "docs": [
-              "확정된 보증금 풀 = 1인 보증금 × 인원 (lock_members 시점에 고정)"
+              "Locked deposit pool = deposit per person × members (fixed at lock_members)"
             ],
             "type": "u64"
           },
           {
             "name": "paidOut",
             "docs": [
-              "지금까지 금고에서 나간 금액 (태스크 환급 + 정산금). 항상 pool 이하"
+              "Total paid out of the vault so far (task refunds + settlement). Always ≤ pool"
             ],
             "type": "u64"
           },
           {
             "name": "taskCount",
             "docs": [
-              "다음 태스크 index (삭제해도 줄지 않는다)"
+              "Next task index (never decreases on removal)"
             ],
             "type": "u32"
           },
           {
             "name": "liveTasks",
             "docs": [
-              "삭제되지 않은 태스크 수"
+              "Number of tasks not removed"
             ],
             "type": "u32"
           },
           {
             "name": "totalPoints",
             "docs": [
-              "살아 있는 태스크 포인트 합계 (합의서 확정 시 100이어야 함)"
+              "Total points of live tasks (must be 100 when the agreement is proposed)"
             ],
             "type": "u16"
           },
           {
             "name": "agreementHash",
             "docs": [
-              "서명 대상 합의서 해시 (propose_agreement에서 기록, sign_agreement에서 일치 확인)"
+              "Agreement hash to sign (recorded by propose_agreement, checked by sign_agreement)"
             ],
             "type": {
               "array": [
@@ -1384,28 +1384,28 @@ export type NoFreeRider = {
           {
             "name": "agreementVersion",
             "docs": [
-              "합의서를 다시 제안할 때마다 1 증가"
+              "Incremented each time the agreement is proposed again"
             ],
             "type": "u32"
           },
           {
             "name": "settlementPool",
             "docs": [
-              "settle_project 시점의 남은 금액 (미완료 태스크 몫 + 나눗셈 나머지)"
+              "Amount left at settle_project (unfinished task shares + division remainders)"
             ],
             "type": "u64"
           },
           {
             "name": "recipients",
             "docs": [
-              "정산금을 받을 인원 (완료자 수, 완료자가 없으면 전원)"
+              "Number of settlement recipients (completers, or everyone if none)"
             ],
             "type": "u8"
           },
           {
             "name": "settleAll",
             "docs": [
-              "완료자가 없어 전원에게 나누는지"
+              "Whether it is split among everyone because nobody completed"
             ],
             "type": "bool"
           },
@@ -1446,7 +1446,7 @@ export type NoFreeRider = {
           {
             "name": "pool",
             "docs": [
-              "반환할 보증금 총액 (Recruiting이면 취소 시점의 실제 예치 합계로 고정)"
+              "Total deposits to return (in Recruiting, fixed to the actual deposits at cancel time)"
             ],
             "type": "u64"
           }
@@ -1591,14 +1591,14 @@ export type NoFreeRider = {
           {
             "name": "assignee",
             "docs": [
-              "현재 담당자 (인수되면 바뀐다)"
+              "Current assignee (changes on takeover)"
             ],
             "type": "pubkey"
           },
           {
             "name": "originalAssignee",
             "docs": [
-              "인수된 경우 원래 담당자"
+              "Original assignee if taken over"
             ],
             "type": {
               "option": "pubkey"
@@ -1611,7 +1611,7 @@ export type NoFreeRider = {
           {
             "name": "contentHash",
             "docs": [
-              "오프체인 태스크 내용(제목·설명·완료 기준·마감일)의 sha256"
+              "sha256 of the off-chain task content (title, description, completion criteria, due date)"
             ],
             "type": {
               "array": [
@@ -1631,7 +1631,7 @@ export type NoFreeRider = {
           {
             "name": "submissionHash",
             "docs": [
-              "오프체인 제출물(링크·메모·파일)의 sha256. 미제출이면 0"
+              "sha256 of the off-chain submission (link, note, file). 0 if not submitted"
             ],
             "type": {
               "array": [
@@ -1647,7 +1647,7 @@ export type NoFreeRider = {
           {
             "name": "approvals",
             "docs": [
-              "현재 제출에 승인한 멤버 (members index 비트마스크). 반려되면 0"
+              "Members who approved the current submission (members index bitmask). 0 after a rejection"
             ],
             "type": "u8"
           },
@@ -1658,7 +1658,7 @@ export type NoFreeRider = {
           {
             "name": "refunded",
             "docs": [
-              "승인 시 담당자에게 지급된 금액"
+              "Amount paid to the assignee on approval"
             ],
             "type": "u64"
           },
@@ -1669,7 +1669,7 @@ export type NoFreeRider = {
           {
             "name": "payer",
             "docs": [
-              "계정 생성 비용을 낸 사람 (remove_task 시 rent 반환 대상)"
+              "Who paid for the account (receives the rent back on remove_task)"
             ],
             "type": "pubkey"
           },
@@ -1728,7 +1728,7 @@ export type NoFreeRider = {
           {
             "name": "refunded",
             "docs": [
-              "이번 승인으로 완료되어 지급된 금액 (아니면 0)"
+              "Amount paid because this approval completed the task (0 otherwise)"
             ],
             "type": "u64"
           }

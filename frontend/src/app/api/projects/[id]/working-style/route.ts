@@ -1,4 +1,4 @@
-// PUT /api/projects/:id/working-style → 내 작업 성향 저장 (본인 것만). 소유자: C
+// PUT /api/projects/:id/working-style → save my working style (own only). Owner: C
 import { ROLES } from "@/lib/app/types";
 import { badRequest, handle, int, json, optDate, readJson, requireDb, requireSession, str, strList, uuid } from "@/server/http";
 import { saveWorkingStyle } from "@/server/repo";

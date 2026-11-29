@@ -1,4 +1,4 @@
-// POST /api/auth/nonce {wallet} → 서명할 문장 (일회용 nonce, 5분 만료). 소유자: C
+// POST /api/auth/nonce {wallet} → message to sign (one-time nonce, 5-minute expiry). Owner: C
 import { CLUSTER } from "@/lib/solana/config";
 import { issueNonce } from "@/server/auth/siws";
 import { handle, json, readJson, wallet } from "@/server/http";
@@ -8,8 +8,8 @@ import { HttpError } from "@/server/errors";
 export const POST = handle(async (req: Request) => {
   if (!sessionConfigured()) throw new HttpError(503, "AUTH_NOT_CONFIGURED", "SESSION_SECRET is not configured on this server.");
   const body = await readJson(req);
-  // 서명 문장의 도메인은 브라우저가 실제로 접속한 주소여야 한다 (Phantom 등은 SIWS 문장의 도메인과 사이트가 다르면 경고·차단).
-  // `next start --hostname 0.0.0.0`이면 req.url이 바인딩 주소(0.0.0.0)라서 Host 헤더(프록시 뒤면 X-Forwarded-*)를 쓴다.
+  // The message's domain must be the address the browser actually uses (Phantom and others warn or block SIWS messages whose domain differs from the site).
+  // With `next start --hostname 0.0.0.0`, req.url is the bind address (0.0.0.0), so use the Host header (X-Forwarded-* behind a proxy).
   const url = new URL(req.url);
   const safe = (v: string | null) => (v && /^[A-Za-z0-9.\-:[\]]{1,253}$/.test(v) ? v : null);
   const host = safe(req.headers.get("x-forwarded-host")?.split(",")[0].trim() ?? null) ?? safe(req.headers.get("host")) ?? url.host;

@@ -1,7 +1,7 @@
-// DB 접근. 소유자: C
-// - 운영: Supabase PostgreSQL에 DATABASE_URL(서버 전용)로 접속 (pg Pool).
-// - 테스트: setDbForTests()로 pglite(메모리 Postgres)를 끼운다.
-// 날짜(date) 컬럼은 SQL에서 ::text로 읽어 시간대 변환을 피한다.
+// Database access. Owner: C
+// - Production: connects to Supabase PostgreSQL with DATABASE_URL (server only) through a pg Pool.
+// - Tests: setDbForTests() plugs in pglite (in-memory Postgres).
+// Date columns are read as ::text in SQL to avoid time-zone conversion.
 import { Pool } from "pg";
 
 export interface Db {
@@ -21,7 +21,7 @@ export function getDb(): Db {
   const pool = new Pool({
     connectionString: url,
     max: Number(process.env.DATABASE_POOL_MAX ?? 5),
-    // Supabase는 TLS 필수. 로컬 Postgres는 DATABASE_SSL=false
+    // Supabase requires TLS. For a local Postgres, set DATABASE_SSL=false
     ssl: process.env.DATABASE_SSL === "false" ? undefined : { rejectUnauthorized: false },
   });
   db = {
@@ -33,7 +33,7 @@ export function getDb(): Db {
   return db;
 }
 
-/** 테스트 전용: 다른 Db 구현을 끼운다 */
+/** Tests only: plug in another Db implementation */
 export function setDbForTests(next: Db | null) {
   db = next;
 }

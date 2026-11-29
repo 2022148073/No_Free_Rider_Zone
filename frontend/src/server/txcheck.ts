@@ -1,29 +1,29 @@
-// 트랜잭션 내용 검증 (순수 함수, 테스트 가능). /api/sync confirm에서 쓴다. 소유자: C
-// "성공한 트랜잭션"만으로는 부족하다: 우리 프로그램의 그 instruction이, 그 계정(Project/Task PDA)에 대해,
-// 그 지갑의 서명으로, 그 인자(해시·승인 여부)로 실행됐는지 모두 확인한다.
+// Transaction content checks (pure functions, testable). Used by /api/sync confirm. Owner: C
+// "The transaction succeeded" is not enough: we check that our program's exact instruction ran, on the right account (Project/Task PDA),
+// signed by the right wallet, with the right arguments (hashes, approve flag).
 
 import idlJson from "../lib/solana/idl/no_free_rider.json";
 
-/** getTransaction 결과를 정규화한 형태 */
+/** Normalized getTransaction result */
 export interface NormalizedTx {
   err: unknown;
-  /** Unix 초 */
+  /** Unix seconds */
   blockTime: number | null;
-  /** 서명한 계정 (base58) */
+  /** Signing accounts (base58) */
   signers: string[];
   instructions: { programId: string; accounts: string[]; data: Uint8Array }[];
 }
 
 export interface IxExpectation {
-  /** IDL instruction 이름 (snake_case) */
+  /** IDL instruction name (snake_case) */
   ix: string;
-  /** IDL 계정 이름 → 있어야 하는 주소 */
+  /** IDL account name → required address */
   accounts: Record<string, string>;
-  /** 서명해야 하는 IDL 계정 이름 */
+  /** IDL account name that must sign */
   signer: string;
-  /** 디코딩한 인자 검사 */
+  /** Check on the decoded arguments */
   args?: (a: Record<string, unknown>) => boolean;
-  /** 이 시각(Unix 초)보다 오래된 트랜잭션은 거부 (이전 트랜잭션 재사용 방지) */
+  /** Reject transactions older than this time (Unix seconds) to prevent reusing earlier transactions */
   notBefore?: number;
 }
 
@@ -35,20 +35,20 @@ const IX_ACCOUNTS = new Map<string, string[]>(
 
 const norm = (s: string) => s.replace(/_/g, "").toLowerCase();
 
-/** 인자 이름이 snake/camel 어느 쪽이든 읽는다 */
+/** Reads an argument whether it is named in snake_case or camelCase */
 export function arg(a: Record<string, unknown>, snake: string): unknown {
   if (snake in a) return a[snake];
   const camel = snake.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
   return a[camel];
 }
 
-/** 32바이트 배열 인자 → hex */
+/** 32-byte array argument → hex */
 export function argHex(a: Record<string, unknown>, snake: string): string {
   const v = arg(a, snake) as number[] | Uint8Array | undefined;
   return v ? Array.from(v, (b) => b.toString(16).padStart(2, "0")).join("") : "";
 }
 
-/** 문제가 없으면 null, 있으면 사유 */
+/** null if valid, otherwise the reason */
 export function checkProgramTx(tx: NormalizedTx | null, programId: string, expect: IxExpectation, decode: Decoder): string | null {
   if (!tx) return "Transaction not found.";
   if (tx.err) return "Transaction failed on-chain.";
@@ -69,12 +69,12 @@ export function checkProgramTx(tx: NormalizedTx | null, programId: string, expec
   return `No matching ${expect.ix} instruction for this record.`;
 }
 
-// ---------- /api/sync 규칙 (순수 함수) ----------
+// ---------- /api/sync rules (pure functions) ----------
 
 export type SyncKindName = "project" | "task" | "task_update" | "task_removed" | "agreement" | "submission" | "review";
 type Row = Record<string, unknown>;
 
-/** 누가 이 레코드의 동기화 상태를 바꿀 수 있는가. 문제없으면 null */
+/** Who may change this record's sync status. null if allowed */
 export function syncActorError(kind: SyncKindName, row: Row, actor: string, role: "leader" | "member" | null): string | null {
   if (!role) return "You are not a member of this project.";
   if (kind === "project" && role !== "leader") return "Only the project leader can do this.";
@@ -83,16 +83,16 @@ export function syncActorError(kind: SyncKindName, row: Row, actor: string, role
   return null;
 }
 
-const createdSec = (row: Row) => Math.floor(new Date(String(row.created_at)).getTime() / 1000) - 300; // 시계 오차 5분 허용
+const createdSec = (row: Row) => Math.floor(new Date(String(row.created_at)).getTime() / 1000) - 300; // allow 5 minutes of clock skew
 
 /**
- * 레코드 종류별로 "이 트랜잭션이 맞는가" 기대값. 행에는 프로젝트·태스크 PDA가 함께 들어 있어야 한다.
- * - project: create_project(leader 서명, meta_hash·project_id 일치)
- * - task / task_update: create_task / update_task (Task PDA, content_hash = 저장 내용 해시)
+ * Per record kind, what "the right transaction" looks like. The row must include the project and task PDAs.
+ * - project: create_project (leader signs, meta_hash and project_id match)
+ * - task / task_update: create_task / update_task (Task PDA, content_hash = hash of the stored content)
  * - task_removed: remove_task (Task PDA)
- * - agreement: propose_agreement (Project PDA, agreement_hash 일치)
- * - submission: submit_task (제출자 = 서명자 = assignee 계정, submission_hash 일치)
- * - review: review_task (검토자 서명, approve = decision)
+ * - agreement: propose_agreement (Project PDA, agreement_hash matches)
+ * - submission: submit_task (submitter = signer = assignee account, submission_hash matches)
+ * - review: review_task (reviewer signs, approve = decision)
  */
 export function syncExpectation(kind: SyncKindName, row: Row): IxExpectation {
   const notBefore = createdSec(row);

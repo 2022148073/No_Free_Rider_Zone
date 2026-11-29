@@ -1,5 +1,5 @@
-// NVIDIA NIM API 호출 (OpenAI 호환 Chat Completions, raw fetch, 패키지 추가 없음). 서버 전용. 소유자: C
-// 환경변수: NVIDIA_API_KEY(필수), NVIDIA_BASE_URL, AI_MODEL, AI_EFFORT, AI_TIMEOUT_MS. 키·프롬프트 전문은 로그에 남기지 않는다.
+// NVIDIA NIM API calls (OpenAI-compatible Chat Completions, raw fetch, no extra packages). Server only. Owner: C
+// Env: NVIDIA_API_KEY (required), NVIDIA_BASE_URL, AI_MODEL, AI_EFFORT, AI_TIMEOUT_MS. Keys and full prompts are never logged.
 import "server-only";
 
 import type { AiErrorCode } from "./contract";
@@ -7,20 +7,20 @@ import { extractJsonObject, readChatCompletion } from "./parse";
 
 export const DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1";
 /**
- * 기본 모델. openai/gpt-oss-20b는 2026-11-18 단종(HTTP 410)되어 같은 급의 소형 MoE 모델로 바꿨다.
+ * Default model. openai/gpt-oss-20b reached end of life on 2026-11-18 (HTTP 410), so a small MoE model of the same class is used instead.
  * build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/apireference
  */
 export const DEFAULT_AI_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
 
 /**
- * 모델별 기능. NVIDIA API 레퍼런스에 문서화된 것만 켠다. response_format은 아래 모델 문서에 없어(스키마가 추가 필드 불허) 보내지 않는다.
- * - reasoning "effort": reasoning_effort(low|medium|high) — gpt-oss (max_tokens 상한 4096)
- * - reasoning "nemotron": chat_template_kwargs.enable_thinking + reasoning_budget — Nemotron 3.5 (max_tokens 상한 32768)
- * 목록에 없는 모델은 추론 옵션 없이 프롬프트 + 서버 검증으로 JSON을 받는다.
+ * Per-model capabilities. Only what the NVIDIA API reference documents is enabled. response_format is not documented for these models (their schema rejects extra fields), so it is not sent.
+ * - reasoning "effort": reasoning_effort (low|medium|high) — gpt-oss (max_tokens up to 4096)
+ * - reasoning "nemotron": chat_template_kwargs.enable_thinking + reasoning_budget — Nemotron 3.5 (max_tokens up to 32768)
+ * Models not listed get no reasoning options; JSON comes from the prompt + server validation.
  */
 interface ModelCaps {
   reasoning: "effort" | "nemotron" | "none";
-  /** OpenAI 형식 response_format: json_schema 지원 여부 */
+  /** Whether OpenAI-style response_format json_schema is supported */
   jsonSchema: boolean;
   maxTokens: number;
 }
@@ -30,7 +30,7 @@ const MODEL_CAPS: { match: RegExp; caps: ModelCaps }[] = [
 ];
 const DEFAULT_CAPS: ModelCaps = { reasoning: "none", jsonSchema: false, maxTokens: 4096 };
 
-/** AI_EFFORT → Nemotron 추론 설정. low = 추론 끔(가장 빠름) */
+/** AI_EFFORT → Nemotron reasoning settings. low = reasoning off (fastest) */
 const NEMOTRON_BUDGET = { medium: 1024, high: 4096 } as const;
 
 export function modelCaps(model: string): ModelCaps {
@@ -74,7 +74,7 @@ export interface ChatTurn {
   content: string;
 }
 
-/** HTTP 상태 → 오류 코드·메시지. 응답 본문의 요청 내용은 쓰지 않는다 */
+/** HTTP status → error code and message. Never uses request content from the response body */
 function httpError(status: number, model: string): AiError {
   if (status === 401 || status === 403) return new AiError("AI_NOT_CONFIGURED", `The AI provider rejected the API key (HTTP ${status}). Check NVIDIA_API_KEY.`);
   if (status === 404) return new AiError("AI_NOT_CONFIGURED", `AI model "${model}" was not found (HTTP 404). Check AI_MODEL.`);
@@ -86,10 +86,10 @@ function httpError(status: number, model: string): AiError {
 }
 
 /**
- * Chat Completions(stream: false) 요청 → choices[0].message.content의 JSON 객체.
- * reasoning/reasoning_content는 최종 응답으로 쓰지 않는다.
- * 실패 시 AiError: 타임아웃 → AI_TIMEOUT, 키·모델 → AI_NOT_CONFIGURED, 429 → RATE_LIMITED, 그 밖의 HTTP → AI_UPSTREAM,
- * 빈 응답·잘림·JSON 아님 → AI_BAD_RESPONSE
+ * Chat Completions (stream: false) request → JSON object from choices[0].message.content.
+ * reasoning / reasoning_content is never used as the final answer.
+ * Throws AiError: timeout → AI_TIMEOUT, key/model → AI_NOT_CONFIGURED, 429 → RATE_LIMITED, other HTTP → AI_UPSTREAM,
+ * empty, truncated or non-JSON → AI_BAD_RESPONSE
  */
 export async function callChatJson(
   system: string,
@@ -102,7 +102,7 @@ export async function callChatJson(
   const caps = modelCaps(cfg.model);
   const limit = Math.min(cfg.timeoutMs, timeoutMs ?? cfg.timeoutMs);
 
-  // 구조화 출력을 지원하지 않는 모델은 스키마를 시스템 프롬프트에 붙여 JSON만 답하게 한다 (결과는 validate.ts가 검증)
+  // Models without structured output get the schema appended to the system prompt and answer JSON only (validate.ts checks the result)
   const systemText = caps.jsonSchema
     ? system
     : `${system}\n\nOutput format: reply with one JSON object only — no markdown, no code fences, no text before or after it. It must match this JSON Schema:\n${JSON.stringify(schema)}`;
@@ -115,7 +115,7 @@ export async function callChatJson(
   };
   if (caps.reasoning === "effort") body.reasoning_effort = cfg.effort;
   if (caps.reasoning === "nemotron") {
-    // 추론(reasoning_content)은 최종 응답에 쓰지 않으므로 예산을 작게 잡아 시간·토큰을 아낀다
+    // Reasoning (reasoning_content) is not used in the answer, so keep the budget small to save time and tokens
     if (cfg.effort === "low") body.chat_template_kwargs = { enable_thinking: false };
     else body.reasoning_budget = NEMOTRON_BUDGET[cfg.effort];
   }
@@ -142,7 +142,7 @@ export async function callChatJson(
   }
 
   if (!res.ok || res.status === 202) {
-    // 상태 코드와 오류 제목만 남긴다 (요청 내용·키 제외)
+    // Log only the status code and error title (no request content or keys)
     const title = (data as { title?: unknown; error?: { type?: unknown } } | null)?.title ?? (data as { error?: { type?: unknown } } | null)?.error?.type ?? "";
     console.warn(`[ai] upstream ${res.status} ${typeof title === "string" ? title.slice(0, 80) : ""}`);
     throw httpError(res.status, cfg.model);

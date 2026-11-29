@@ -1,6 +1,6 @@
-// Chat Completions 응답 해석 (순수 함수, 테스트 가능). 소유자: C
+// Chat Completions response parsing (pure functions, testable). Owner: C
 
-/** choices[0].message.content만 최종 응답으로 쓴다. reasoning / reasoning_content는 무시한다 */
+/** Uses only choices[0].message.content as the final answer. reasoning / reasoning_content are ignored */
 export function readChatCompletion(data: unknown): { content: string; finishReason: string | null; model: string | null } {
   const d = (data ?? {}) as { model?: unknown; choices?: { finish_reason?: unknown; message?: { content?: unknown } }[] };
   const choice = Array.isArray(d.choices) ? d.choices[0] : undefined;
@@ -13,8 +13,8 @@ export function readChatCompletion(data: unknown): { content: string; finishReas
 }
 
 /**
- * 응답 텍스트에서 JSON 객체 하나를 꺼낸다. 코드 펜스, 앞뒤 설명, 특수 토큰(<|return|> 등)을 허용한다.
- * 객체가 아니거나 파싱할 수 없으면 undefined.
+ * Extracts one JSON object from the response text. Tolerates code fences, surrounding text and special tokens (e.g. <|return|>).
+ * undefined if it is not an object or cannot be parsed.
  */
 export function extractJsonObject(text: string): unknown {
   const cleaned = text.replace(/<\|[a-z_]+\|>/g, "").trim();
@@ -29,7 +29,7 @@ export function extractJsonObject(text: string): unknown {
       const v = JSON.parse(c);
       if (v && typeof v === "object" && !Array.isArray(v)) return v;
     } catch {
-      // 다음 후보
+      // next candidate
     }
   }
   return undefined;

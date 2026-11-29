@@ -1,4 +1,4 @@
-// POST /api/projects/:id/tasks/:taskId/submissions → 제출 증빙 저장 (submit_task 전, 해시는 서버 계산). 소유자: C
+// POST /api/projects/:id/tasks/:taskId/submissions → save submission evidence (before submit_task; the hash is computed on the server). Owner: C
 import { badRequest, handle, json, optStr, readJson, requireDb, requireSession, str, uuid } from "@/server/http";
 import { readTask } from "@/server/chain";
 import { createSubmission, syncTarget } from "@/server/repo";
@@ -9,7 +9,7 @@ export const POST = handle(async (req: Request, ctx: Ctx) => {
   const s = await requireSession();
   requireDb();
   const { id, taskId } = await ctx.params;
-  // 제출은 온체인 담당자만 (금전 관련 권한은 온체인 기준)
+  // Only the on-chain assignee can submit (money-related permissions follow the chain)
   const task = await syncTarget("task", uuid(taskId, "taskId"));
   if (task.project_id !== uuid(id, "id")) throw badRequest("Task does not belong to this project.");
   const onchain = task.task_pda ? await readTask(task.task_pda as string) : null;

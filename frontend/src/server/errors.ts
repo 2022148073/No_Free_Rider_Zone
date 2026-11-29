@@ -1,4 +1,4 @@
-// API 오류 타입 (server-only 없이 저장소·테스트에서도 쓴다). 소유자: C
+// API error types (no server-only import, so the repository and tests can use them). Owner: C
 
 export class HttpError extends Error {
   constructor(

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# anchor build 산출물(IDL, TS 타입)을 frontend/src/lib/solana/idl/로 복사한다. 소유자: A
+# Copies the anchor build output (IDL, TS types) to frontend/src/lib/solana/idl/. Owner: A
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/anchor/target"

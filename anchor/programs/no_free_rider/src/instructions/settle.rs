@@ -1,4 +1,4 @@
-// 마감 → 정리 기간 → 정산 → 수령 (S14·S15). 명세: docs/INTERFACE.md
+// Deadline → cleanup period → settlement → claims (S14, S15). Spec: docs/INTERFACE.md
 
 use anchor_lang::prelude::*;
 
@@ -8,7 +8,7 @@ use crate::logic;
 use crate::state::*;
 use crate::vault;
 
-/// end_work_period, settle_project 공용 (누구나 호출 가능, 시간 조건으로만 진행)
+/// Shared by end_work_period and settle_project (anyone can call; progress depends only on time)
 #[derive(Accounts)]
 pub struct ProjectClock<'info> {
     pub caller: Signer<'info>,
@@ -24,7 +24,7 @@ pub struct ClaimSettlement<'info> {
     pub project: Account<'info, Project>,
 }
 
-/// 작업 마감이 지나면 정리 기간을 연다 (Active → Cleanup).
+/// Opens the cleanup period after the work deadline (Active → Cleanup).
 pub fn end_work_period(ctx: Context<ProjectClock>) -> Result<()> {
     let now = Project::now()?;
     let p = &mut ctx.accounts.project;
@@ -37,8 +37,8 @@ pub fn end_work_period(ctx: Context<ProjectClock>) -> Result<()> {
     Ok(())
 }
 
-/// 정리 기간이 끝나면 정산한다 (Cleanup → Settled).
-/// 남은 금액(미완료 태스크 몫 + 나눗셈 나머지)은 자기 태스크를 모두 끝낸 멤버에게, 없으면 전원에게 나눈다.
+/// Settles after the cleanup period ends (Cleanup → Settled).
+/// The remainder (unfinished task shares + division remainders) goes to members who finished all their tasks, or to everyone if none did.
 pub fn settle_project(ctx: Context<ProjectClock>) -> Result<()> {
     let now = Project::now()?;
     let p = &mut ctx.accounts.project;
@@ -54,7 +54,7 @@ pub fn settle_project(ctx: Context<ProjectClock>) -> Result<()> {
     Ok(())
 }
 
-/// 정산금 수령 (멤버당 1회, 본인 지갑으로만). 대상이 아니면 NothingToClaim.
+/// Claims the settlement (once per member, to their own wallet only). NothingToClaim if not eligible.
 pub fn claim_settlement(ctx: Context<ClaimSettlement>) -> Result<()> {
     let member = ctx.accounts.member.key();
     let p = &mut ctx.accounts.project;
