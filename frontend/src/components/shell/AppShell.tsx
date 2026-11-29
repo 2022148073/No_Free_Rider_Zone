@@ -242,7 +242,7 @@ function TopbarFrame({ title, state }: { title: string; state: DemoState }) {
       <h1 className="mr-auto whitespace-nowrap text-xl font-semibold max-[680px]:text-base">{title}</h1>
       <span className="flex items-center gap-2 rounded-md bg-success-soft px-2.5 py-1.5 text-[11px] text-success-ink">
         <span className="size-1.5 rounded-full bg-success" />
-        {isServiceSession(state) ? "Devnet · on-chain not connected" : "Devnet · mock data"}
+        {isServiceSession(state) ? "Devnet · on-chain" : "Devnet · mock data"}
       </span>
       <Link href={routes.notifications} aria-label={`${count} notifications`} className="relative grid h-[34px] w-7 place-items-center text-ink-muted max-[680px]:hidden">
         <Icon name="bell" />

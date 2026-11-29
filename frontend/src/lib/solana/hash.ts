@@ -57,3 +57,21 @@ export function agreementHash(a: {
     }),
   );
 }
+
+/**
+ * 온체인 Project·Task 계정 값만으로 agreement_hash를 다시 계산한다 (클라이언트·서버 공통).
+ * propose 전에는 제안할 해시를, sign 전에는 온체인에 기록된 해시가 실제 태스크와 맞는지 확인하는 데 쓴다.
+ */
+export function agreementHashFromChain(
+  project: { address: string; depositLamports: bigint; teamSize: number; deadline: number; cleanupPeriod: number },
+  tasks: { index: number; assignee: string; points: number; contentHash: Hash32 }[],
+): Promise<Hash32> {
+  return agreementHash({
+    project: project.address,
+    depositLamports: project.depositLamports,
+    teamSize: project.teamSize,
+    deadline: project.deadline,
+    cleanupPeriod: project.cleanupPeriod,
+    tasks: tasks.map((t) => ({ index: t.index, assignee: t.assignee, points: t.points, contentHash: t.contentHash })),
+  });
+}

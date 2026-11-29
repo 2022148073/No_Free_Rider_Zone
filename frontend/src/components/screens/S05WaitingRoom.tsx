@@ -9,7 +9,7 @@ import { useState } from "react";
 import { Breadcrumb, ProjectGate } from "@/components/project/ProjectGate";
 import { DemoBar } from "@/components/ui/Badges";
 import { btn, card, cn } from "@/components/ui/styles";
-import { actions, countdown, ME, paidCount, poolUnits, routes, usdc, useNow, type Project } from "@/lib/app";
+import { actions, countdown, inviteUrl, isServiceSession, ME, paidCount, poolUnits, routes, usdc, useNow, type Project } from "@/lib/app";
 
 export function S05WaitingRoom() {
   return <ProjectGate allowed={["recruiting"]}>{(p) => <WaitingRoom project={p} />}</ProjectGate>;
@@ -21,7 +21,9 @@ function WaitingRoom({ project: p }: { project: Project }) {
   const [copy, setCopy] = useState<"idle" | "done" | "failed">("idle");
   const ready = p.members.length === p.teamSize && p.members.every((m) => m.paid);
   const me = p.members.find((m) => m.wallet === ME.wallet);
-  const link = `https://nofreerider.zone/join/${p.inviteCode}`;
+  const service = isServiceSession();
+  // 서비스 모드는 서버가 발급한 실제 초대 링크 (팀장 브라우저에만 코드가 있다)
+  const link = service ? (p.inviteCode ? inviteUrl(p.inviteCode, window.location.origin) : "Ask the leader for the invite link") : `https://nofreerider.zone/join/${p.inviteCode}`;
   const open = p.teamSize - p.members.length;
 
   const copyLink = async () => {
@@ -47,6 +49,7 @@ function WaitingRoom({ project: p }: { project: Project }) {
       <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-stretch gap-5 max-[1000px]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] max-[1000px]:gap-3.5 max-[760px]:grid-cols-1">
         <div className="flex min-w-0 flex-col gap-4">
           <article className={cn(card, "flex min-h-[320px] flex-1 flex-col p-[22px] max-[760px]:min-h-0")}>
+            {service && <ChainNotice project={p} paid={!!me?.paid} />}
             <h3 className="mb-1.5 text-xl font-bold">{ready ? "Ready to write your agreement" : "Waiting for all deposits"}</h3>
             <p className="mb-5 text-[13px] text-ink-muted">
               {ready ? `All ${p.teamSize} teammates have paid.` : `${paidCount(p)} of ${p.teamSize} teammates have paid.`} Total pool: {usdc(poolUnits(p))}.
@@ -153,5 +156,32 @@ function PaidBadge({ paid }: { paid: boolean }) {
       <span className={cn("size-1.5 rounded-full", paid ? "bg-success" : "bg-warning")} />
       {paid ? "Paid" : "Pending"}
     </span>
+  );
+}
+
+/** 서비스 모드: 온체인 상태 안내 + 실제 트랜잭션 버튼 (생성 재시도·입금 참여) */
+function ChainNotice({ project: p, paid }: { project: Project; paid: boolean }) {
+  const leader = p.leader === ME.wallet;
+  if (p.chain === undefined) return <p className="mb-4 rounded-lg bg-subcard px-3 py-2 text-xs text-ink-muted">Loading on-chain status…</p>;
+  if (p.chain === null) {
+    return (
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-warning-soft px-3 py-2.5 text-xs text-warning-ink">
+        <span className="flex-1">Not on-chain yet. {leader ? "Create the project and deposit to open it to your team." : "Waiting for the leader to create it on-chain."}</span>
+        {leader && (
+          <button type="button" className={btn.primary} onClick={() => actions.retryCreateOnChain(p.id)}>
+            Create on-chain &amp; deposit
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (paid) return null;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-brand-soft px-3 py-2.5 text-xs text-brand-ink">
+      <span className="flex-1">Deposit {usdc(p.depositUnits)} to join this team on-chain.</span>
+      <button type="button" className={btn.primary} onClick={() => actions.deposit(p.id)}>
+        Deposit &amp; join
+      </button>
+    </div>
   );
 }

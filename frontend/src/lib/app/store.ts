@@ -9,7 +9,10 @@ import { useSyncExternalStore } from "react";
 
 import { api, ApiError } from "../backend/client";
 import type { ProjectDetailDto } from "../backend/types";
-import { slugify, toDateInput, USDC } from "./format";
+import { errorMessage, NfrzError } from "../solana/errors";
+import { agreementHashFromChain } from "../solana/hash";
+import type { NfrzApi, ProjectView, TaskView } from "../solana/types";
+import { setAmountUnit, slugify, toDateInput, USDC } from "./format";
 import {
   approvalCount,
   canTakeOver,
@@ -31,7 +34,7 @@ import {
   taskContent,
   tasksFromAi,
 } from "./service";
-import type { DemoState, Member, Person, Project, ProjectFilter, Submission, Task, WorkingStyle } from "./types";
+import type { DemoState, Member, Person, Project, ProjectFilter, Submission, SyncJob, Task, WorkingStyle } from "./types";
 
 const STORAGE_KEY = "nfrz-demo-state";
 /** 서비스 모드는 지갑별로 따로 저장한다 (온체인 임시 값 + 서버 데이터 캐시) */
@@ -77,7 +80,10 @@ function load(): DemoState {
 }
 
 function getSnapshot(): DemoState {
-  if (state === null) state = load();
+  if (state === null) {
+    state = load();
+    setAmountUnit(state.mode === "service" ? "SOL" : "USDC");
+  }
   return state;
 }
 
@@ -92,6 +98,8 @@ function subscribe(listener: () => void): () => void {
 
 function commit(next: DemoState) {
   state = next;
+  // 금액 단위: 서비스 모드 = lamports(SOL), 데모·목업 = micro-USDC
+  setAmountUnit(next.mode === "service" ? "SOL" : "USDC");
   try {
     const service = next.mode === "service" && next.wallet;
     window.localStorage.setItem(service ? serviceKey(next.wallet!) : STORAGE_KEY, JSON.stringify(next));
@@ -316,6 +324,309 @@ function activate(p: Project, at: number) {
 
 // ---------- 액션 ----------
 
+// ---------- 서비스 모드: 온체인 연동 ----------
+// 순서: 오프체인 내용 저장(서버) → 지갑 트랜잭션 → 서버 확정(/api/sync가 온체인을 직접 확인) → 온체인 재조회.
+// 서버 확정이 실패해도 트랜잭션은 다시 보내지 않는다 (pendingSyncs에 넣고 확정만 재시도).
+
+/** 정리 기간 (초). 목업과 같은 2일 */
+const CLEANUP_SECS = 2 * 86_400;
+
+let chainApi: NfrzApi | null = null;
+/** AppShell(ServiceAuth)이 연결된 지갑으로 만든 NfrzApi를 넘긴다 */
+export function setChainApi(next: NfrzApi | null) {
+  chainApi = next;
+}
+function chain(): NfrzApi {
+  if (!chainApi) throw new NfrzError("WalletNotConnected");
+  return chainApi;
+}
+
+function findProject(id: string): Project | undefined {
+  return getSnapshot().projects.find((p) => p.id === id);
+}
+
+function onChainPda(p: Project | undefined): string {
+  if (!p?.pda || !p.chain) throw new NfrzError("NotFound", "This project is not on-chain yet.");
+  return p.pda;
+}
+
+/** 온체인 Project·Task 조회. RPC 실패면 undefined (마지막으로 알던 값 유지) */
+async function loadChain(pda: string): Promise<[ProjectView | null | undefined, TaskView[]]> {
+  if (!chainApi) return [undefined, []];
+  try {
+    const view = await chainApi.getProject(pda);
+    return [view, view ? await chainApi.listTasks(pda) : []];
+  } catch {
+    return [undefined, []];
+  }
+}
+
+function upsert(s: DemoState, d: ProjectDetailDto, view: ProjectView | null | undefined, tasks: TaskView[]) {
+  const i = s.projects.findIndex((p) => p.id === d.id);
+  const merged = mergeServerProject(i >= 0 ? s.projects[i] : undefined, d, view, tasks);
+  if (i >= 0) s.projects[i] = merged;
+  else s.projects.unshift(merged);
+}
+
+/** 프로젝트 하나를 서버(오프체인) + 온체인에서 다시 읽는다 */
+async function refreshProject(id: string) {
+  const d = await api.project(id);
+  const [view, tasks] = await loadChain(d.projectPda);
+  update((s) => {
+    upsert(s, d, view, tasks);
+    applySessionName(s);
+  });
+}
+
+const sameJob = (a: SyncJob, b: SyncJob) => a.kind === b.kind && a.id === b.id && a.txSignature === b.txSignature;
+function queueJob(job: SyncJob) {
+  update((s) => void (s.pendingSyncs = [...(s.pendingSyncs ?? []).filter((j) => !sameJob(j, job)), job]));
+}
+function dropJob(job: SyncJob) {
+  if (getSnapshot().pendingSyncs?.some((j) => sameJob(j, job))) update((s) => void (s.pendingSyncs = s.pendingSyncs!.filter((j) => !sameJob(j, job))));
+}
+
+/** 서버 확정. 409(아직 온체인 미확인)·네트워크 오류면 큐에 남겨 나중에 다시 확인, 그 밖의 거부는 버리고 알린다 */
+async function syncTx(job: SyncJob): Promise<boolean> {
+  try {
+    if (job.removed) await api.sync({ kind: job.kind, id: job.id, action: "removed", txSignature: job.txSignature });
+    else {
+      await api.sync({ kind: job.kind, id: job.id, action: "sent", txSignature: job.txSignature, taskIndex: job.taskIndex, version: job.version });
+      await api.sync({ kind: job.kind, id: job.id, action: "confirm", version: job.version });
+    }
+    dropJob(job);
+    return true;
+  } catch (e) {
+    const retry = e instanceof ApiError && (e.status === 409 || e.status === 0 || e.status >= 500);
+    if (retry) queueJob(job);
+    else {
+      dropJob(job);
+      notify(`Server could not record the transaction: ${(e as Error).message}`);
+    }
+    return false;
+  }
+}
+
+/** 트랜잭션 + 알림 (+ 서버 확정). 확인 지연(TxTimeout)이면 서명으로 확정만 나중에 재시도한다 */
+async function sendTx(label: string, run: () => Promise<string>, job?: Omit<SyncJob, "txSignature">): Promise<string> {
+  notify(`${label}: approve in your wallet…`);
+  let sig: string;
+  try {
+    sig = await run();
+  } catch (e) {
+    if (e instanceof NfrzError && e.code === "TxTimeout") {
+      if (job && e.signature) queueJob({ ...job, txSignature: e.signature });
+      notify(`${label}: sent, still confirming. It will be checked again — don't resend.`);
+    } else notify(`${label} failed: ${errorMessage(e)}`);
+    throw e;
+  }
+  notify(`${label}: confirmed on-chain.`);
+  if (job) await syncTx({ ...job, txSignature: sig });
+  return sig;
+}
+
+/** 화면이 await 하지 않는 액션용: 오류는 이미 알렸으므로 삼킨다 */
+function fire(p: Promise<unknown>) {
+  p.catch(() => {});
+}
+
+/** AI 초안·편집기에서 저장한 태스크 1개를 온체인에 올린다 (새로 만들기 또는 수정) */
+async function saveTaskOnChain(id: string, task: Task, label: string) {
+  const p = findProject(id);
+  const pda = onChainPda(p);
+  if (p!.status !== "agreement") throw new NfrzError("InvalidStatus");
+  if (!task.assignee || !p!.chain!.members.some((m) => m.wallet === task.assignee)) {
+    notify("Assign the task to a member who has deposited on-chain.");
+    throw new NfrzError("NotMember");
+  }
+  if (!Number.isInteger(task.points) || task.points < 1 || task.points > 100) throw new NfrzError("PointsOutOfRange");
+  // 화면에는 바로 보여 준다 (온체인 전이면 담당자·포인트는 이 브라우저의 입력값)
+  updateProject(id, (q) => {
+    const i = q.tasks.findIndex((t) => t.id === task.id);
+    if (i >= 0) q.tasks[i] = { ...task, chain: q.tasks[i].chain };
+    else q.tasks.push(task);
+  });
+  const dto = await api.saveTask(id, task.id, taskContent(task));
+  const existing = p!.tasks.find((t) => t.id === task.id)?.chain;
+  const input = { assignee: task.assignee, points: task.points, contentHash: dto.pending?.hash ?? dto.contentHash };
+  if (existing) {
+    await sendTx(label, () => chain().updateTask(existing.address, input), dto.pending ? { kind: "task_update", id: task.id } : undefined);
+  } else {
+    const index = (await chain().getProject(pda))?.taskCount ?? 0;
+    notify(`${label}: approve in your wallet…`);
+    try {
+      const res = await chain().createTask(pda, input);
+      notify(`${label}: confirmed on-chain.`);
+      await syncTx({ kind: "task", id: task.id, txSignature: res.signature, taskIndex: res.index });
+    } catch (e) {
+      if (e instanceof NfrzError && e.code === "TxTimeout" && e.signature) queueJob({ kind: "task", id: task.id, txSignature: e.signature, taskIndex: index });
+      notify(`${label} failed: ${errorMessage(e)}`);
+      throw e;
+    }
+  }
+}
+
+async function removeTaskEverywhere(id: string, t: Task) {
+  if (t.chain) {
+    const uuidLike = /^[0-9a-f-]{36}$/i.test(t.id);
+    await sendTx("Remove task", () => chain().removeTask(t.chain!.address), uuidLike ? { kind: "task", id: t.id, removed: true } : undefined);
+  } else {
+    await api.deleteTask(id, t.id).catch(() => {});
+  }
+}
+
+/** 서비스 모드 동작. 상태를 바꾸는 버튼은 모두 실제 트랜잭션을 보내고, 끝나면 온체인을 다시 읽는다 */
+const onchain = {
+  async createOnChain(id: string) {
+    const pc = getSnapshot().pendingCreates?.[id];
+    if (!pc) throw new NfrzError("NotFound", "The original deposit settings are not in this browser. Create the project again.");
+    const d = await api.project(id);
+    const now = Math.floor(Date.now() / 1000);
+    notify("Create project & deposit: approve in your wallet…");
+    try {
+      const res = await chain().createProject({
+        projectId: BigInt(d.onchainProjectId),
+        metaHash: d.metaHash,
+        depositLamports: BigInt(pc.depositLamports),
+        teamSize: pc.teamSize,
+        depositDeadline: now + pc.windowSecs,
+        deadline: now + pc.durationSecs,
+        cleanupPeriodSecs: CLEANUP_SECS,
+      });
+      if (res.address !== d.projectPda) notify("Warning: on-chain project address differs from the server record.");
+      notify("Project created on-chain.");
+      await syncTx({ kind: "project", id, txSignature: res.signature });
+      update((s) => {
+        if (s.pendingCreates) delete s.pendingCreates[id];
+      });
+    } catch (e) {
+      if (e instanceof NfrzError && e.code === "TxTimeout" && e.signature) queueJob({ kind: "project", id, txSignature: e.signature });
+      notify(`Create project failed: ${errorMessage(e)}`);
+      throw e;
+    } finally {
+      await refreshProject(id).catch(() => {});
+    }
+  },
+
+  async deposit(id: string) {
+    const pda = onChainPda(findProject(id));
+    await sendTx("Deposit & join", () => chain().joinProject(pda)).finally(() => refreshProject(id).catch(() => {}));
+  },
+
+  async lockMembers(id: string) {
+    const pda = onChainPda(findProject(id));
+    await sendTx("Start agreement", () => chain().lockMembers(pda)).finally(() => refreshProject(id).catch(() => {}));
+  },
+
+  async saveTask(id: string, task: Task) {
+    await saveTaskOnChain(id, task, "Save task").finally(() => refreshProject(id).catch(() => {}));
+  },
+
+  async deleteTask(id: string, taskId: string) {
+    const t = findProject(id)?.tasks.find((x) => x.id === taskId);
+    if (!t) return;
+    await removeTaskEverywhere(id, t).finally(() => refreshProject(id).catch(() => {}));
+  },
+
+  /** 초안 적용: 기존 태스크를 지우고 초안 태스크를 하나씩 온체인에 만든다 (태스크마다 지갑 승인) */
+  async applyDraft(id: string) {
+    const p = findProject(id);
+    const draft = p?.draft;
+    if (!p || !draft || p.status !== "agreement") return;
+    try {
+      for (const t of p.tasks) await removeTaskEverywhere(id, t);
+      for (const [i, t] of draft.tasks.entries()) await saveTaskOnChain(id, t, `Add task ${i + 1}/${draft.tasks.length}`);
+      if (draft.serverId) await api.closeDraft(id, draft.serverId, "applied").catch(() => {});
+      updateProject(id, (q) => void (q.draft = null));
+    } finally {
+      await refreshProject(id).catch(() => {});
+    }
+  },
+
+  /** 합의서 제안: 서버가 온체인 태스크로 해시를 계산해 기록하고, 클라이언트도 같은 값으로 다시 계산해 확인한 뒤 제안한다 */
+  async propose(id: string) {
+    const p = findProject(id);
+    const pda = onChainPda(p);
+    try {
+      const ag = await api.createAgreement(id, {
+        terms: [`Points total 100`, "Tasks are approved by 2/3 of the other members", `Work deadline ${toDateInput(p!.deadline)}`],
+      });
+      const [view, tasks] = await loadChain(pda);
+      if (!view) throw new NfrzError("NotFound", "Could not read the project on-chain.");
+      const hash = await agreementHashFromChain(view, tasks);
+      if (hash !== ag.agreementHash) throw new NfrzError("AgreementHashMismatch");
+      await sendTx("Send for signature", () => chain().proposeAgreement(pda, hash), { kind: "agreement", id, version: ag.version });
+    } catch (e) {
+      if (!(e instanceof NfrzError)) notify(`Send for signature failed: ${errorMessage(e)}`);
+      throw e;
+    } finally {
+      await refreshProject(id).catch(() => {});
+    }
+  },
+
+  /** 서명: 온체인 태스크로 해시를 다시 계산해 온체인·서버 합의서와 모두 같을 때만 서명한다 */
+  async sign(id: string) {
+    const pda = onChainPda(findProject(id));
+    try {
+      const [view, tasks] = await loadChain(pda);
+      if (!view) throw new NfrzError("NotFound", "Could not read the project on-chain.");
+      const hash = await agreementHashFromChain(view, tasks);
+      const d = await api.project(id);
+      if (hash !== view.agreementHash || (d.agreement && d.agreement.agreementHash !== hash)) {
+        notify("The agreement on-chain does not match the current tasks. Don't sign — request changes instead.");
+        return;
+      }
+      await sendTx("Sign agreement", () => chain().signAgreement(pda, hash));
+    } finally {
+      await refreshProject(id).catch(() => {});
+    }
+  },
+
+  async requestChanges(id: string, note: string) {
+    const pda = onChainPda(findProject(id));
+    try {
+      await sendTx("Request changes", () => chain().requestChanges(pda));
+      if (note.trim()) await api.requestChanges(id, note.trim()).catch((e: Error) => notify(`Note was not saved: ${e.message}`));
+    } finally {
+      await refreshProject(id).catch(() => {});
+    }
+  },
+
+  async submit(id: string, taskId: string, submission: Omit<Submission, "at">) {
+    const t = findProject(id)?.tasks.find((x) => x.id === taskId);
+    if (!t?.chain) throw new NfrzError("NotFound", "This task is not on-chain.");
+    try {
+      const sub = await api.submit(id, taskId, { url: submission.url, note: submission.note, fileName: submission.fileName, checked: submission.checked });
+      await sendTx("Submit task", () => chain().submitTask(t.chain!.address, sub.submissionHash), { kind: "submission", id: sub.id });
+    } finally {
+      await refreshProject(id).catch(() => {});
+    }
+  },
+
+  async review(id: string, taskId: string, decision: "approved" | "rejected", reason: string) {
+    const t = findProject(id)?.tasks.find((x) => x.id === taskId);
+    if (!t?.chain) throw new NfrzError("NotFound", "This task is not on-chain.");
+    try {
+      // 사유는 서버에 먼저 저장하고(제출 기록이 있을 때), 투표는 온체인 review_task
+      const reviewId = t.submission?.id ? (await api.review(id, taskId, { submissionId: t.submission.id, decision, reason: reason.trim() })).id : null;
+      await sendTx(decision === "approved" ? "Approve" : "Request changes", () => chain().reviewTask(t.chain!.address, decision === "approved"), reviewId ? { kind: "review", id: reviewId } : undefined);
+    } finally {
+      await refreshProject(id).catch(() => {});
+    }
+  },
+
+  async simple(id: string, label: string, run: (pda: string) => Promise<string>) {
+    const pda = onChainPda(findProject(id));
+    await sendTx(label, () => run(pda)).finally(() => refreshProject(id).catch(() => {}));
+  },
+
+  async takeOver(id: string, taskId: string) {
+    const t = findProject(id)?.tasks.find((x) => x.id === taskId);
+    if (!t?.chain) throw new NfrzError("NotFound", "This task is not on-chain.");
+    await sendTx("Take over task", () => chain().takeOverTask(t.chain!.address)).finally(() => refreshProject(id).catch(() => {}));
+  },
+};
+
 export interface CreateProjectInput {
   name: string;
   description: string;
@@ -323,6 +634,8 @@ export interface CreateProjectInput {
   teamSize: number;
   deadlineDays: number;
   depositWindowHours: number;
+  /** 서비스 모드: 1인 보증금 (lamports). 있으면 depositUnits 대신 쓴다 */
+  depositLamports?: bigint;
 }
 
 export const actions = {
@@ -386,33 +699,39 @@ export const actions = {
     const wallet = getSnapshot().wallet!;
     const list = await api.listProjects();
     const details: ProjectDetailDto[] = await Promise.all(list.map((p) => api.project(p.id)));
+    const chains = await Promise.all(details.map((d) => loadChain(d.projectPda)));
     if (getSnapshot().wallet !== wallet) return; // 그사이 지갑이 바뀜
     update((s) => {
       if (profileName) s.profiles = { ...s.profiles, [wallet]: { name: profileName } };
       const ids = new Set(details.map((d) => d.id));
       // 서버에 없는 로컬 프로젝트(접근 권한을 잃었거나 지워짐)는 지운다
       s.projects = s.projects.filter((p) => ids.has(p.id));
-      for (const d of details) {
-        const i = s.projects.findIndex((p) => p.id === d.id);
-        const merged = mergeServerProject(i >= 0 ? s.projects[i] : undefined, d);
-        if (i >= 0) s.projects[i] = merged;
-        else s.projects.unshift(merged);
-      }
+      details.forEach((d, i) => upsert(s, d, chains[i][0], chains[i][1]));
       applySessionName(s);
     });
+  },
+
+  /** 서비스 모드 주기적 재조회: 팀원이 다른 브라우저에서 한 입금·서명·제출·승인을 반영하고, 밀린 서버 확정을 다시 시도한다 */
+  async poll() {
+    if (!isServiceSession()) return;
+    for (const job of getSnapshot().pendingSyncs ?? []) await syncTx(job);
+    await actions.syncFromServer();
+  },
+
+  /** S5 (서비스 모드): 온체인 생성이 안 된 프로젝트를 다시 생성 (팀장) */
+  retryCreateOnChain(id: string) {
+    fire(onchain.createOnChain(id));
+  },
+
+  /** S5 (서비스 모드): 보증금을 넣고 온체인 멤버로 참여 */
+  deposit(id: string) {
+    fire(onchain.deposit(id));
   },
 
   /** 서비스 모드: 초대 링크 수락 → 프로젝트 오프체인 데이터를 받아 온다. 프로젝트 id를 돌려준다 */
   async acceptInvite(code: string): Promise<string> {
     const { projectId } = await api.acceptInvite(code);
-    const d = await api.project(projectId);
-    update((s) => {
-      const i = s.projects.findIndex((p) => p.id === projectId);
-      const merged = mergeServerProject(i >= 0 ? s.projects[i] : undefined, d);
-      if (i >= 0) s.projects[i] = merged;
-      else s.projects.unshift(merged);
-      applySessionName(s);
-    });
+    await refreshProject(projectId);
     return projectId;
   },
 
@@ -432,33 +751,23 @@ export const actions = {
   },
 
   /**
-   * S3 (서비스 모드): 서버에 프로젝트 초안(이름·설명, project_id·PDA·meta_hash)을 만들고 초대 링크를 발급한다.
-   * 보증금·인원·마감은 온체인 create_project 인자라 서버에 저장하지 않고 이 브라우저에 임시로 둔다.
+   * S3 (서비스 모드): 서버에 프로젝트(이름·설명, project_id·PDA·meta_hash)와 초대 링크를 만든 뒤
+   * 지갑으로 create_project(보증금 입금)를 보낸다. 트랜잭션이 실패해도 프로젝트는 "온체인 미확정"으로 남고 S5에서 다시 시도한다.
    */
   async createProjectService(input: CreateProjectInput, origin: string): Promise<Project & { inviteUrl: string }> {
+    const lamports = input.depositLamports ?? BigInt(input.depositUnits);
     const dto = await api.createProject(input.name.trim(), input.description.trim());
     const invite = await api.createInvite(dto.id, Math.min(5, Math.max(1, input.teamSize - 1)), 72);
-    const at = Date.now();
-    const project: Project = {
-      id: dto.id,
-      name: dto.name,
-      description: dto.description,
-      leader: dto.leader,
-      depositUnits: input.depositUnits,
-      teamSize: input.teamSize,
-      createdAt: at,
-      depositDeadline: at + input.depositWindowHours * 3_600_000,
-      deadline: at + input.deadlineDays * DAY,
-      cleanupEndsAt: null,
-      status: "recruiting",
-      members: [{ wallet: dto.leader, name: sessionName(getSnapshot()), paid: false, signed: false, claimed: false, workingStyle: null }],
-      tasks: [],
-      changeRequests: [],
-      inviteCode: invite.code,
-      draft: null,
-    };
-    update((s) => void s.projects.unshift(project));
-    return { ...project, inviteUrl: inviteUrl(invite.code, origin) };
+    update((s) => {
+      s.pendingCreates = {
+        ...s.pendingCreates,
+        [dto.id]: { depositLamports: lamports.toString(), teamSize: input.teamSize, windowSecs: input.depositWindowHours * 3600, durationSecs: input.deadlineDays * 86_400 },
+      };
+    });
+    await refreshProject(dto.id);
+    updateProject(dto.id, (p) => void (p.inviteCode = invite.code));
+    await onchain.createOnChain(dto.id).catch(() => {}); // 실패는 알림으로 알렸다. S5에서 재시도
+    return { ...findProject(dto.id)!, inviteUrl: inviteUrl(invite.code, origin) };
   },
 
   // S3
@@ -502,14 +811,11 @@ export const actions = {
     update((s) => void (s.invitations = s.invitations.filter((i) => i.projectId !== id)));
   },
 
-  // S5 데모: 남은 자리를 팀원으로 채우고 모두 입금 처리 (서비스 모드: 가짜 팀원 없이 지금 멤버의 입금만 흉내 낸다)
+  // S5 데모: 남은 자리를 팀원으로 채우고 모두 입금 처리
   simulateDeposits(id: string) {
+    if (isServiceSession()) return; // 서비스 모드에는 가상 동작이 없다
     updateProject(id, (p) => {
       p.members.forEach((m) => (m.paid = true));
-      if (isServiceSession()) {
-        p.teamSize = Math.max(2, p.members.length);
-        return;
-      }
       for (const person of DEMO_TEAMMATES) {
         if (p.members.length >= p.teamSize) break;
         if (!p.members.some((m) => m.wallet === person.wallet)) p.members.push(demoMember(person));
@@ -528,6 +834,7 @@ export const actions = {
 
   // S5 → S7
   startAgreement(id: string) {
+    if (isServiceSession()) return fire(onchain.lockMembers(id));
     updateProject(id, (p) => {
       if (p.status === "recruiting" && p.members.length === p.teamSize && p.members.every((m) => m.paid)) {
         p.status = "agreement";
@@ -537,21 +844,20 @@ export const actions = {
 
   // S7
   saveTask(id: string, task: Task) {
+    if (isServiceSession()) return fire(onchain.saveTask(id, task));
     updateProject(id, (p) => {
       if (p.status !== "agreement") return;
       const i = p.tasks.findIndex((t) => t.id === task.id);
       if (i >= 0) p.tasks[i] = task;
       else p.tasks.push(task);
     });
-    // 내용만 서버에 저장한다 (담당자·포인트는 온체인 create_task/update_task 인자)
-    if (isServiceSession()) persist(api.saveTask(id, task.id, taskContent(task)), "Task");
   },
 
   deleteTask(id: string, taskId: string) {
+    if (isServiceSession()) return fire(onchain.deleteTask(id, taskId));
     updateProject(id, (p) => {
       if (p.status === "agreement") p.tasks = p.tasks.filter((t) => t.id !== taskId);
     });
-    if (isServiceSession()) persist(api.deleteTask(id, taskId), "Task deletion");
   },
 
   /**
@@ -624,48 +930,29 @@ export const actions = {
 
   /** 초안을 합의서 편집(S7)에 적용한다. 온체인 등록·팀 합의를 대신하지 않는다 */
   applyDraft(id: string) {
-    const before = getSnapshot().projects.find((p) => p.id === id);
-    const draft = before?.status === "agreement" ? before.draft : null;
+    if (isServiceSession()) return fire(onchain.applyDraft(id));
     updateProject(id, (p) => {
       if (p.status !== "agreement" || !p.draft) return;
       p.tasks = p.draft.tasks.map((t) => ({ ...t }));
       p.draft = null;
     });
-    if (isServiceSession() && draft) {
-      if (draft.serverId) persist(api.closeDraft(id, draft.serverId, "applied"), "Draft status");
-      for (const t of before!.tasks) if (!draft.tasks.some((d) => d.id === t.id)) persist(api.deleteTask(id, t.id), "Task deletion");
-      for (const t of draft.tasks) persist(api.saveTask(id, t.id, taskContent(t)), "Task");
-    }
   },
 
   // S7 → S10. 데모: 나와 마지막 팀원을 뺀 팀원은 바로 서명한 것으로 둔다
   sendForSignature(id: string) {
+    if (isServiceSession()) return fire(onchain.propose(id));
     updateProject(id, (p) => {
       if (p.status !== "agreement") return;
       p.status = "signing";
       const o = others(p);
-      // 데모: 일부 팀원이 이미 서명한 것으로 둔다. 서비스 모드는 아무도 서명하지 않은 상태로 시작한다
-      p.members.forEach((m) => (m.signed = !isServiceSession() && m.wallet !== ME.wallet && o.length > 1 && m.wallet !== o[o.length - 1].wallet));
+      // 데모: 일부 팀원이 이미 서명한 것으로 둔다
+      p.members.forEach((m) => (m.signed = m.wallet !== ME.wallet && o.length > 1 && m.wallet !== o[o.length - 1].wallet));
     });
-    const p = getSnapshot().projects.find((x) => x.id === id);
-    if (isServiceSession() && p?.status === "signing") {
-      // 합의서 오프체인 상세 저장 (agreement_hash 원문). 보증금·마감은 온체인 연동 전까지 로컬 임시 값이다
-      persist(
-        api.createAgreement(id, {
-          depositLamports: String(p.depositUnits),
-          teamSize: p.teamSize,
-          deadline: Math.floor(p.deadline / 1000),
-          cleanupPeriod: 2 * 86_400,
-          tasks: p.tasks.map((t, index) => ({ index, assignee: t.assignee, points: t.points, taskId: t.id })),
-          terms: [`Points total ${p.tasks.reduce((n, t) => n + t.points, 0)}`, "Tasks are approved by 2/3 of the other members", `Work deadline ${toDateInput(p.deadline)}`],
-        }),
-        "Agreement",
-      );
-    }
   },
 
   // S10
   sign(id: string) {
+    if (isServiceSession()) return fire(onchain.sign(id));
     const at = Date.now();
     updateProject(id, (p) => {
       const me = meIn(p);
@@ -676,6 +963,7 @@ export const actions = {
   },
 
   simulateSignatures(id: string) {
+    if (isServiceSession()) return;
     const at = Date.now();
     updateProject(id, (p) => {
       if (p.status !== "signing" || !meIn(p)?.signed) return;
@@ -685,6 +973,7 @@ export const actions = {
   },
 
   requestChanges(id: string, note: string) {
+    if (isServiceSession()) return fire(onchain.requestChanges(id, note));
     const at = Date.now();
     updateProject(id, (p) => {
       if (p.status !== "signing") return;
@@ -692,7 +981,6 @@ export const actions = {
       p.status = "agreement";
       p.members.forEach((m) => (m.signed = false));
     });
-    if (isServiceSession() && note.trim()) persist(api.requestChanges(id, note.trim()), "Change request");
   },
 
   // S12
@@ -706,6 +994,7 @@ export const actions = {
   },
 
   submitTask(id: string, taskId: string, submission: Omit<Submission, "at">) {
+    if (isServiceSession()) return fire(onchain.submit(id, taskId, submission));
     const at = Date.now();
     updateProject(id, (p) => {
       const t = p.tasks.find((x) => x.id === taskId);
@@ -715,20 +1004,11 @@ export const actions = {
       t.reviews = [];
       t.feedback = null;
     });
-    if (isServiceSession()) {
-      // 증빙은 서버에 저장하고 받은 id를 붙인다 (검토 사유를 이 제출에 연결)
-      const saved = api.submit(id, taskId, { url: submission.url, note: submission.note, fileName: submission.fileName, checked: submission.checked }).then((sub) =>
-        updateProject(id, (p) => {
-          const t = p.tasks.find((x) => x.id === taskId);
-          if (t?.submission && !t.submission.id) t.submission.id = sub.id;
-        }),
-      );
-      persist(saved, "Submission");
-    }
   },
 
   /** 데모: 내 제출을 팀원들이 승인한다 */
   simulateReviews(id: string, taskId: string) {
+    if (isServiceSession()) return;
     const at = Date.now();
     updateProject(id, (p) => {
       const t = p.tasks.find((x) => x.id === taskId);
@@ -738,9 +1018,8 @@ export const actions = {
 
   // S13
   reviewTask(id: string, taskId: string, decision: "approved" | "rejected", reason: string) {
+    if (isServiceSession()) return fire(onchain.review(id, taskId, decision, reason));
     const at = Date.now();
-    const submissionId = getSnapshot().projects.find((p) => p.id === id)?.tasks.find((t) => t.id === taskId)?.submission?.id;
-    if (isServiceSession() && submissionId) persist(api.review(id, taskId, { submissionId, decision, reason: reason.trim() }), "Review");
     updateProject(id, (p) => {
       const t = p.tasks.find((x) => x.id === taskId);
       if (!t || t.status !== "review" || t.assignee === ME.wallet || hasReviewed(t, ME.wallet)) return;
@@ -757,6 +1036,7 @@ export const actions = {
 
   // S11 → S14. 데모: 무임승차자를 뺀 팀원의 남은 일은 마감 전에 끝낸 것으로 둔다
   endWorkPeriod(id: string) {
+    if (isServiceSession()) return fire(onchain.simple(id, "End work period", (pda) => chain().endWorkPeriod(pda)));
     const at = Date.now();
     updateProject(id, (p) => {
       if (p.status !== "active") return;
@@ -778,6 +1058,7 @@ export const actions = {
 
   // S14
   takeOver(id: string, taskId: string) {
+    if (isServiceSession()) return fire(onchain.takeOver(id, taskId));
     updateProject(id, (p) => {
       const t = p.tasks.find((x) => x.id === taskId);
       if (!t || !canTakeOver(p, t, ME.wallet)) return;
@@ -789,6 +1070,7 @@ export const actions = {
 
   // S14 → S15
   finalizeSettlement(id: string) {
+    if (isServiceSession()) return fire(onchain.simple(id, "Settle project", (pda) => chain().settleProject(pda)));
     updateProject(id, (p) => {
       if (p.status === "cleanup") p.status = "settled";
     });
@@ -796,6 +1078,7 @@ export const actions = {
 
   // S15
   claim(id: string) {
+    if (isServiceSession()) return fire(onchain.simple(id, "Claim settlement", (pda) => chain().claimSettlement(pda)));
     updateProject(id, (p) => {
       const me = meIn(p);
       if (p.status === "settled" && me) me.claimed = true;

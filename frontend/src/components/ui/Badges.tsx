@@ -1,7 +1,7 @@
 // 아바타·상태 배지·토스트. 소유자: C (색 토큰은 D)
 "use client";
 
-import { statusLabel, useToast, type ProjectStatus, type TaskStatus } from "@/lib/app";
+import { isServiceSession, statusLabel, useToast, type ProjectStatus, type TaskStatus } from "@/lib/app";
 
 import { cn } from "./styles";
 
@@ -97,6 +97,8 @@ export function Toaster() {
 
 /** 데모 시뮬레이션 버튼 묶음 (실제 서비스에는 없음을 표시) */
 export function DemoBar({ children, note }: { children: React.ReactNode; note?: string }) {
+  // 서비스 모드(실제 지갑 + 온체인)에서는 가상 동작(Simulate …)을 쓸 수 없다
+  if (isServiceSession()) return null;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line-strong px-3 py-2.5 text-xs text-ink-dim">
       <span className="rounded bg-subcard px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">Demo</span>

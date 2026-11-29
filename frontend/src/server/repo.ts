@@ -25,7 +25,7 @@ import type {
   TaskContentInput,
   WorkingStyleDto,
 } from "@/lib/backend/types";
-import { agreementHash, projectMetaHash, submissionHash, taskContentHash } from "../lib/solana/hash";
+import { agreementHashFromChain, projectMetaHash, submissionHash, taskContentHash } from "../lib/solana/hash";
 import { projectPda } from "../lib/solana/pda";
 
 import { getDb } from "./db";
@@ -405,47 +405,70 @@ function toAgreement(r: Row): AgreementDto {
   };
 }
 
-export interface AgreementContentInput {
-  depositLamports: string;
+/** 합의서 계산에 쓰는 온체인 스냅샷 (라우트가 RPC로 읽어 넘긴다) */
+export interface ChainAgreementSnapshot {
+  project: string;
+  depositLamports: bigint;
   teamSize: number;
   deadline: number;
   cleanupPeriod: number;
-  tasks: { index: number; assignee: string; points: number; taskId: string }[];
-  /** 사람이 읽는 조항 (해시 밖) */
-  terms: string[];
+  /** 이 제안이 확정되면 될 온체인 agreement_version (= 현재 + 1) */
+  onchainVersion: number;
+  tasks: { address: string; index: number; assignee: string; points: number; contentHash: string }[];
 }
 
 /**
- * 합의서 새 버전 저장. agreement_hash는 서버가 태스크 content_hash를 DB에서 읽어 계산한다.
- * 금전 규칙 값(보증금·담당자·포인트)은 propose_agreement에 넣을 값의 스냅샷일 뿐, 온체인에서 확인된 뒤에야 의미가 있다.
+ * 합의서 새 버전 저장. agreement_hash는 실제 온체인 태스크(담당자·포인트·contentHash)와 프로젝트 값으로
+ * hash.ts(agreementHashFromChain)로 계산한다. 클라이언트가 보낸 금전 값은 쓰지 않는다.
  */
-export async function createAgreementVersion(actor: string, projectId: string, a: AgreementContentInput): Promise<AgreementDto> {
+export async function createAgreementVersion(actor: string, projectId: string, snap: ChainAgreementSnapshot, terms: string[]): Promise<AgreementDto> {
   await requireMember(projectId, actor);
   const p = await projectRow(projectId);
-  const members = new Set((await membersOf(projectId)).map((m) => m.wallet));
-  // 온체인에 올라간 내용(content_hash)만 쓴다. 확인되지 않은 수정안(pending_hash)은 합의서에 넣지 않는다
-  const taskRows = await db().query("select id, content_hash from tasks where project_id = $1", [projectId]);
-  const hashes = new Map(taskRows.map((t) => [t.id as string, t.content_hash as string]));
-  const tasks = a.tasks.map((t) => {
-    if (!hashes.has(t.taskId)) throw badRequest(`Unknown task ${t.taskId}.`);
-    if (!members.has(t.assignee)) throw badRequest("An agreement task is assigned to someone outside the project.");
-    return { index: t.index, assignee: t.assignee, points: t.points, contentHash: hashes.get(t.taskId)!, taskId: t.taskId };
-  });
-  const hash = await agreementHash({
-    project: p.project_pda as string,
-    depositLamports: BigInt(a.depositLamports),
-    teamSize: a.teamSize,
-    deadline: a.deadline,
-    cleanupPeriod: a.cleanupPeriod,
-    tasks,
-  });
-  const content = { ...a, project: p.project_pda, tasks };
+  if (p.project_pda !== snap.project) throw badRequest("On-chain project does not match this project.");
+  const hash = await agreementHashFromChain({ address: snap.project, depositLamports: snap.depositLamports, teamSize: snap.teamSize, deadline: snap.deadline, cleanupPeriod: snap.cleanupPeriod }, snap.tasks);
+  const rows0 = await db().query("select id, task_pda from tasks where project_id = $1 and task_pda is not null", [projectId]);
+  const idByPda = new Map(rows0.map((r) => [r.task_pda as string, r.id as string]));
+  const content = {
+    project: snap.project,
+    depositLamports: snap.depositLamports.toString(),
+    teamSize: snap.teamSize,
+    deadline: snap.deadline,
+    cleanupPeriod: snap.cleanupPeriod,
+    onchainVersion: snap.onchainVersion,
+    tasks: snap.tasks.map((t) => ({ index: t.index, assignee: t.assignee, points: t.points, contentHash: t.contentHash, taskPda: t.address, taskId: idByPda.get(t.address) ?? null })),
+    terms,
+  };
   const rows = await db().query(
     `insert into agreements (project_id, version, content, agreement_hash, created_by)
      values ($1, coalesce((select max(version) from agreements where project_id = $1), 0) + 1, $2::jsonb, $3, $4) returning *`,
     [projectId, JSON.stringify(content), hash, actor],
   );
   return toAgreement(rows[0]);
+}
+
+export async function projectPdaOf(projectId: string): Promise<string> {
+  return (await projectRow(projectId)).project_pda as string;
+}
+
+/** remove_task가 확인된 태스크의 DB 행 삭제 (확정 행도 지운다: 온체인 계정이 닫혔으므로) */
+export async function deleteRemovedTask(taskId: string) {
+  await db().query("delete from tasks where id = $1", [taskId]);
+}
+
+/** 같은 트랜잭션 서명이 다른 레코드에 이미 쓰였는지 (이전·다른 프로젝트 트랜잭션 재사용 방지) */
+export async function txUsedElsewhere(signature: string, table: string, id: string): Promise<boolean> {
+  const rows = await db().query(
+    `select 1 from (
+       select 'projects' as t, id::text as id, tx_signature from projects
+       union all select 'tasks', id::text, tx_signature from tasks
+       union all select 'tasks', id::text, pending_tx from tasks
+       union all select 'agreements', project_id::text || ':' || version, tx_signature from agreements
+       union all select 'submissions', id::text, tx_signature from submissions
+       union all select 'reviews', id::text, tx_signature from reviews
+     ) x where x.tx_signature = $1 and not (x.t = $2 and x.id = $3) limit 1`,
+    [signature, table, id],
+  );
+  return rows.length > 0;
 }
 
 export async function addChangeRequest(actor: string, projectId: string, note: string) {

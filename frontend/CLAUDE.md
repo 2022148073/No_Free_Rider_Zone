@@ -133,7 +133,9 @@ E2E_BASE_URL=http://localhost:3000 pnpm test:e2e e2e/wallet-connect.spec.ts   # 
 | `src/lib/backend/` | 클라이언트 API 호출(`client.ts`), 로그인 상태(`auth.ts`), DTO 타입(`types.ts`) |
 | `src/lib/app/service.ts` | 서버 DTO ↔ 화면 타입 변환, AI 요청(팀원은 m1..m6 별칭만) |
 
-- **온체인이 원본인 값**(보증금·상태·포인트·담당자·서명·승인·환급·정산)은 DB에 저장하지 않는다. 프로그램 연동 전까지 서비스 모드에서도 이 값들은 **이 브라우저의 임시 값**이고, DemoBar 버튼으로 흉내 낸다 (가짜 팀원·가짜 진행은 만들지 않는다). 상단 배지가 "on-chain not connected"로 표시된다.
+- **온체인이 원본인 값**(보증금·상태·마감·멤버·서명·담당자·포인트·제출·승인·환급·정산)은 DB에 저장하지 않고, 서비스 모드 화면은 `program.ts`(NfrzApi)로 읽은 온체인 계정에서 만든다 (`service.ts` `mergeServerProject`). 온체인 계정이 없으면 `chain = null`(미확정), 조회 전이면 `undefined`(로딩) — 기본값으로 상태를 지어내지 않는다. 금액은 lamports(bigint 계산, 표시는 SOL), 온체인 시각은 Unix 초(화면은 ms).
+- **트랜잭션 흐름** (`store.ts` "서비스 모드: 온체인 연동"): 오프체인 내용 저장 → 지갑 서명 트랜잭션(시뮬레이션 후 서명) → `/api/sync` 확정 → 온체인 재조회. 15초마다 다시 읽어 팀원의 입금·서명·제출·승인을 반영한다. 서비스 모드에서는 DemoBar(Simulate …)를 숨긴다.
+- **확정 검증** (`/api/sync` confirm, `server/txcheck.ts`): 트랜잭션의 프로그램 ID·instruction·대상 PDA·서명자·인자(해시·승인 여부)·실행 결과, 계정의 현재 해시·합의서 버전, 서명 재사용·레코드보다 오래된 트랜잭션 거부. 확정이 실패해도 트랜잭션은 다시 보내지 않고 `pendingSyncs`로 확정만 재시도한다.
 - **sync_status**: 해시를 온체인에 올리는 레코드(프로젝트 meta, 태스크 content, 합의서, 제출)는 `draft → pending(tx 보냄) → confirmed(서버가 RPC로 해시 확인)` / `failed(재시도)`. confirmed는 DB 트리거로 수정 불가, 확정 태스크의 수정안은 `pending_*`에 둔다. `/api/sync`가 이 전이를 담당하며 프로그램 연동 단계에서 호출한다.
 - **인증**: 클라이언트가 보낸 지갑 주소를 믿지 않는다. 요청자의 지갑은 항상 서명 검증으로 발급한 세션 쿠키에서 얻는다. 지갑을 바꾸면 다시 서명한다.
 - **초대 링크**: `/invite/:code` (팀장이 발급, 72시간, 인원-1회). 수락하면 오프체인 멤버(접근 목록)가 된다. 온체인 참여(입금)는 별도.

@@ -129,7 +129,8 @@ export type NfrErrorName =
   | "MathOverflow";
 
 /** 프런트 전용 에러 코드 (프로그램 밖에서 발생) */
-export type ClientErrorName = "WalletNotConnected" | "UserRejected" | "NotFound" | "Unknown";
+/** TxFailed: 실행 실패(프로그램 오류 외) · TxTimeout: 보냈지만 확인되지 않음(signature 있음, 다시 보내지 말고 상태를 확인) */
+export type ClientErrorName = "WalletNotConnected" | "UserRejected" | "NotFound" | "TxFailed" | "TxTimeout" | "Unknown";
 
 export interface CreateProjectInput {
   /** 오프체인 DB와 연결하는 id (프런트는 Date.now() 등) */
@@ -171,7 +172,8 @@ export interface NfrzApi {
 
   // ---------- 합의서 ----------
   /** 반환: 새 Task 주소 */
-  createTask(projectAddress: string, input: TaskInput): Promise<{ address: string; signature: string }>;
+  /** 반환: 새 Task 주소와 index (= 보낼 때의 task_count) */
+  createTask(projectAddress: string, input: TaskInput): Promise<{ address: string; signature: string; index: number }>;
   updateTask(taskAddress: string, input: TaskInput): Promise<string>;
   removeTask(taskAddress: string): Promise<string>;
   proposeAgreement(projectAddress: string, agreementHash: Hash32): Promise<string>;

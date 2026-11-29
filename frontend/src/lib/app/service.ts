@@ -6,11 +6,11 @@ import type { DraftDto, DraftTaskDto, ProjectDetailDto, WorkingStyleDto } from "
 import { USE_MOCK } from "../solana/config";
 import { AI_ROLES, type AiDraftRequest, type AiDraftTask, type AiRole } from "../../server/ai/contract";
 
-import { toDateInput } from "./format";
+import { shortWallet, toDateInput } from "./format";
 import type { DraftInput } from "./rules";
-import type { AiDraft, Project, Role, Task, WorkingStyle } from "./types";
+import type { ProjectView, TaskView } from "../solana/types";
 
-const DAY = 86_400_000;
+import type { AiDraft, ChainProject, Project, Role, Task, TaskStatus, WorkingStyle } from "./types";
 
 /** NEXT_PUBLIC_USE_MOCK=false면 실제 지갑 세션은 서버를 쓴다. 데모 지갑은 항상 목업 */
 export const SERVICE_ENABLED = !USE_MOCK;
@@ -60,12 +60,46 @@ export function draftFromDto(d: DraftDto): AiDraft {
   };
 }
 
-/**
- * 서버의 오프체인 데이터를 로컬 프로젝트에 합친다.
- * 오프체인 값(이름·설명·멤버 이름·업무 성향·태스크 내용·초안·변경 요청·제출 증빙)은 서버 것을 쓰고,
- * 온체인 값(상태·입금·서명·포인트·담당자·승인)은 로컬 임시 값을 그대로 둔다. 처음 보는 프로젝트는 기본값(모집 중, 미입금)으로 시작한다.
- */
-export function mergeServerProject(local: Project | undefined, d: ProjectDetailDto): Project {
+const STATUS: Record<ProjectView["status"], Project["status"]> = {
+  Recruiting: "recruiting",
+  Agreement: "agreement",
+  Signing: "signing",
+  Active: "active",
+  Cleanup: "cleanup",
+  Settled: "settled",
+};
+
+/** 온체인 계정(bigint) → 앱 저장용 요약(문자열 금액) */
+export function chainFromView(v: ProjectView): ChainProject {
+  return {
+    address: v.address,
+    leader: v.leader,
+    projectId: v.projectId.toString(),
+    metaHash: v.metaHash,
+    depositLamports: v.depositLamports.toString(),
+    teamSize: v.teamSize,
+    status: STATUS[v.status],
+    deadline: v.deadline,
+    cleanupPeriod: v.cleanupPeriod,
+    cleanupEndsAt: v.cleanupEndsAt,
+    pool: v.pool.toString(),
+    paidOut: v.paidOut.toString(),
+    taskCount: v.taskCount,
+    liveTasks: v.liveTasks,
+    totalPoints: v.totalPoints,
+    agreementHash: v.agreementHash,
+    agreementVersion: v.agreementVersion,
+    settlementPool: v.settlementPool.toString(),
+    recipients: v.recipients,
+    settleAll: v.settleAll,
+    claimedRecipients: v.claimedRecipients,
+    settlementPaid: v.settlementPaid.toString(),
+    members: v.members.map((m) => ({ ...m, deposited: m.deposited.toString(), refunded: m.refunded.toString(), settlement: m.settlement.toString() })),
+  };
+}
+
+/** 이름·설명·업무 성향·초안·변경 요청 등 오프체인 값만 덮어쓴다 (온체인 값은 건드리지 않는다) */
+function overlayOffchain(local: Project | undefined, d: ProjectDetailDto): Project {
   const created = Date.parse(d.createdAt);
   const p: Project = local
     ? structuredClone(local)
@@ -75,13 +109,13 @@ export function mergeServerProject(local: Project | undefined, d: ProjectDetailD
         description: d.description,
         leader: d.leader,
         depositUnits: 0,
-        teamSize: Math.max(2, d.members.length),
+        teamSize: d.members.length,
         createdAt: created,
-        depositDeadline: created + 2 * DAY,
-        deadline: created + 14 * DAY,
+        depositDeadline: created,
+        deadline: created,
         cleanupEndsAt: null,
         status: "recruiting",
-        members: [],
+        members: d.members.map((m) => ({ wallet: m.wallet, name: m.displayName, paid: false, signed: false, claimed: false, workingStyle: null })),
         tasks: [],
         changeRequests: [],
         inviteCode: "",
@@ -89,42 +123,120 @@ export function mergeServerProject(local: Project | undefined, d: ProjectDetailD
       };
   p.name = d.name;
   p.description = d.description;
-  p.leader = d.leader;
-  p.members = d.members.map((m) => {
-    const old = p.members.find((x) => x.wallet === m.wallet);
+  p.pda = d.projectPda;
+  for (const m of p.members) {
+    const dm = d.members.find((x) => x.wallet === m.wallet);
+    if (dm) m.name = dm.displayName;
     const style = d.workingStyles[m.wallet];
+    if (style) m.workingStyle = styleFromDto(style);
+  }
+  if (d.draft && p.draft?.serverId !== d.draft.id) p.draft = draftFromDto(d.draft);
+  if (!d.draft && p.draft?.serverId) p.draft = null;
+  p.changeRequests = d.changeRequests.map((c) => ({ author: c.author, note: c.note, at: Date.parse(c.createdAt) }));
+  return p;
+}
+
+/**
+ * 서버 오프체인 데이터 + 온체인 계정 → 화면용 Project.
+ * - view === undefined: 온체인 조회 전·실패 → 마지막으로 알던 온체인 값을 유지 (처음이면 chain undefined = 로딩)
+ * - view === null: 온체인 계정 없음 → chain null (미확정). 입금·상태를 지어내지 않는다
+ * - view 있음: 상태·마감·멤버·입금·서명·담당자·포인트·제출·승인·환급·정산을 온체인 값으로 채운다
+ * DB와 온체인은 Project PDA / Task PDA(또는 index)로 잇는다. 화면 경로의 id는 DB uuid 그대로다.
+ */
+export function mergeServerProject(local: Project | undefined, d: ProjectDetailDto, view?: ProjectView | null, chainTasks: TaskView[] = []): Project {
+  const p = overlayOffchain(local, d);
+  if (view === undefined) return p;
+  if (view === null) {
+    p.chain = null;
+    p.status = "recruiting";
+    p.depositUnits = 0;
+    p.teamSize = d.members.length;
+    p.members = d.members.map((m) => ({ wallet: m.wallet, name: m.displayName, paid: false, signed: false, claimed: false, workingStyle: d.workingStyles[m.wallet] ? styleFromDto(d.workingStyles[m.wallet]) : null }));
+    p.tasks = [];
+    return p;
+  }
+
+  const c = chainFromView(view);
+  p.chain = c;
+  p.pda = view.address;
+  p.leader = view.leader;
+  p.status = c.status;
+  p.depositUnits = Number(view.depositLamports);
+  p.teamSize = view.teamSize;
+  p.createdAt = view.createdAt * 1000;
+  p.depositDeadline = view.depositDeadline * 1000;
+  p.deadline = view.deadline * 1000;
+  p.cleanupEndsAt = view.cleanupEndsAt ? view.cleanupEndsAt * 1000 : null;
+
+  // 멤버: 온체인 순서(승인 비트마스크 index) 그대로. 모집 중에는 초대만 수락하고 아직 입금하지 않은 사람을 미입금으로 덧붙인다
+  const nameOf = (w: string) => d.members.find((m) => m.wallet === w)?.displayName ?? shortWallet(w);
+  const styleOf = (w: string) => (d.workingStyles[w] ? styleFromDto(d.workingStyles[w]) : null);
+  p.members = c.members.map((m) => ({ wallet: m.wallet, name: nameOf(m.wallet), paid: BigInt(m.deposited) > 0n, signed: m.signed, claimed: m.claimed, workingStyle: styleOf(m.wallet) }));
+  if (c.status === "recruiting") {
+    for (const m of d.members) {
+      if (!p.members.some((x) => x.wallet === m.wallet)) p.members.push({ wallet: m.wallet, name: m.displayName, paid: false, signed: false, claimed: false, workingStyle: styleOf(m.wallet) });
+    }
+  }
+
+  // 태스크: 온체인 Task + DB 내용
+  const prev = local?.tasks ?? [];
+  const used = new Set<string>();
+  const tasks: Task[] = chainTasks.map((t) => {
+    const db = d.tasks.find((x) => x.taskPda === t.address) ?? d.tasks.find((x) => x.taskIndex === t.index && !x.taskPda);
+    if (db) used.add(db.id);
+    const id = db?.id ?? t.address;
+    const old = prev.find((x) => x.id === id);
+    const subs = d.submissions.filter((s) => s.taskId === db?.id);
+    const sub = subs.filter((s) => s.submissionHash === t.submissionHash).pop();
+    const lastRejected = subs.flatMap((s) => s.reviews).filter((r) => r.decision === "rejected").pop();
+    const approvers = c.members.filter((_, i) => (t.approvals >> i) & 1).map((m) => m.wallet);
+    const status: TaskStatus =
+      t.status === "Done" ? "done" : t.status === "InReview" ? "review" : t.originalAssignee || t.rejectCount > 0 || old?.status === "progress" ? "progress" : "ready";
     return {
-      wallet: m.wallet,
-      name: m.displayName,
-      paid: old?.paid ?? false,
-      signed: old?.signed ?? false,
-      claimed: old?.claimed ?? false,
-      workingStyle: style ? styleFromDto(style) : (old?.workingStyle ?? null),
+      ...blankTask(id),
+      title: db?.pending?.content.title ?? db?.title ?? `Task #${t.index + 1} (details unavailable)`,
+      description: db?.pending?.content.description ?? db?.description ?? "",
+      criteria: db?.pending?.content.criteria ?? db?.criteria ?? [],
+      due: db?.pending?.content.due ?? db?.due ?? "",
+      hours: db?.hours ?? null,
+      why: db?.why ?? null,
+      assignee: t.assignee,
+      originalAssignee: t.originalAssignee,
+      points: t.points,
+      status,
+      submission:
+        status === "review" || status === "done"
+          ? sub
+            ? { id: sub.id, checked: sub.checked, url: sub.url, note: sub.note, fileName: sub.fileName, at: Date.parse(sub.createdAt) }
+            : { checked: [], url: "", note: "Submission details unavailable (stored off-chain).", fileName: null, at: t.submittedAt * 1000 }
+          : null,
+      reviews: approvers.map((w) => ({ reviewer: w, decision: "approved" as const, reason: "", at: t.submittedAt * 1000 })),
+      feedback: status === "progress" && t.rejectCount > 0 ? (lastRejected?.reason ?? "Changes requested.") : null,
+      doneAt: t.doneAt ? t.doneAt * 1000 : null,
+      approvedBy: t.status === "Done" ? approvers : [],
+      chain: {
+        address: t.address,
+        index: t.index,
+        status: t.status,
+        contentHash: t.contentHash,
+        submissionHash: t.submissionHash,
+        submittedAt: t.submittedAt,
+        approvals: t.approvals,
+        rejectCount: t.rejectCount,
+        refunded: t.refunded.toString(),
+        payer: t.payer,
+      },
     };
   });
-  p.teamSize = Math.max(p.teamSize, p.members.length);
-
-  for (const t of d.tasks) {
-    // 확정 후 수정안이 있으면 편집 화면에는 수정안을 보여 준다
-    const content = { title: t.title, description: t.description, criteria: t.criteria, due: t.due, hours: t.hours, why: t.why, ...t.pending?.content };
-    const old = p.tasks.find((x) => x.id === t.id);
-    if (old) Object.assign(old, content);
-    else p.tasks.push({ ...blankTask(t.id), ...content });
-  }
-
-  if (d.draft && p.draft?.serverId !== d.draft.id) p.draft = draftFromDto(d.draft);
-  p.changeRequests = d.changeRequests.map((c) => ({ author: c.author, note: c.note, at: Date.parse(c.createdAt) }));
-
-  for (const t of p.tasks) {
-    const subs = d.submissions.filter((s) => s.taskId === t.id);
-    const latest = subs[subs.length - 1];
-    if (!latest) continue;
-    if (!t.submission || t.submission.id === latest.id || !t.submission.id) {
-      t.submission = { id: latest.id, checked: latest.checked, url: latest.url, note: latest.note, fileName: latest.fileName, at: Date.parse(latest.createdAt) };
+  // 합의 단계: 아직 온체인에 없는 DB 태스크(초안·실패)도 보여 준다. 담당자·포인트는 이 브라우저에서 입력한 값만 쓴다
+  if (c.status === "agreement") {
+    for (const db of d.tasks) {
+      if (used.has(db.id) || db.taskPda) continue;
+      const old = prev.find((x) => x.id === db.id && !x.chain);
+      tasks.push({ ...blankTask(db.id), title: db.title, description: db.description, criteria: db.criteria, due: db.due, hours: db.hours, why: db.why, assignee: old?.assignee ?? null, points: old?.points ?? 0 });
     }
-    const rejected = latest.reviews.find((r) => r.decision === "rejected");
-    if (rejected && !t.feedback) t.feedback = rejected.reason;
   }
+  p.tasks = tasks;
   return p;
 }
 

@@ -75,6 +75,61 @@ export interface Task {
   doneAt: number | null;
   /** 완료 시 승인한 사람들 (S16 기록용) */
   approvedBy: string[];
+  /** 서비스 모드: 온체인 Task 계정. 없으면 아직 온체인에 없는 태스크(초안) */
+  chain?: ChainTask;
+}
+
+/** 온체인 Task 계정 요약 (JSON 저장용: 금액은 lamports 10진 문자열, 시각은 Unix 초) */
+export interface ChainTask {
+  address: string;
+  index: number;
+  status: "Todo" | "InReview" | "Done";
+  contentHash: string;
+  submissionHash: string;
+  submittedAt: number;
+  approvals: number;
+  rejectCount: number;
+  refunded: string;
+  payer: string;
+}
+
+export interface ChainMember {
+  wallet: string;
+  deposited: string;
+  points: number;
+  taskCount: number;
+  donePoints: number;
+  refunded: string;
+  signed: boolean;
+  claimed: boolean;
+  settlement: string;
+}
+
+/** 온체인 Project 계정 요약 (금액은 lamports 10진 문자열, 시각은 Unix 초) */
+export interface ChainProject {
+  address: string;
+  leader: string;
+  projectId: string;
+  metaHash: string;
+  depositLamports: string;
+  teamSize: number;
+  status: ProjectStatus;
+  deadline: number;
+  cleanupPeriod: number;
+  cleanupEndsAt: number;
+  pool: string;
+  paidOut: string;
+  taskCount: number;
+  liveTasks: number;
+  totalPoints: number;
+  agreementHash: string;
+  agreementVersion: number;
+  settlementPool: string;
+  recipients: number;
+  settleAll: boolean;
+  claimedRecipients: number;
+  settlementPaid: string;
+  members: ChainMember[];
 }
 
 export interface ChangeRequest {
@@ -120,6 +175,13 @@ export interface Project {
   changeRequests: ChangeRequest[];
   inviteCode: string;
   draft: AiDraft | null;
+  /** 서비스 모드: Project PDA 주소 (DB id와 다르다) */
+  pda?: string;
+  /**
+   * 서비스 모드 온체인 상태. undefined = 아직 조회 전(로딩), null = 온체인 계정 없음(생성 트랜잭션 전·실패 → 미확정).
+   * 있으면 상태·멤버·입금·서명·포인트·담당자·승인·환급·정산은 모두 여기서 온다.
+   */
+  chain?: ChainProject | null;
 }
 
 export interface Invitation {
@@ -145,7 +207,30 @@ export interface DemoState {
   wallet: string | null;
   /** 지갑 주소 → 표시 이름. 예전 저장본에는 없을 수 있다 */
   profiles?: Record<string, Profile>;
+  /** 서비스 모드: 트랜잭션은 성공했지만 서버 확정(/api/sync)이 아직인 작업. 트랜잭션을 다시 보내지 않고 확정만 재시도한다 */
+  pendingSyncs?: SyncJob[];
+  /** 서비스 모드: 온체인 생성 전(또는 실패한) 프로젝트의 create_project 인자. 재시도용 (lamports는 10진 문자열) */
+  pendingCreates?: Record<string, PendingCreate>;
   projects: Project[];
   invitations: Invitation[];
   filter: ProjectFilter;
+}
+
+export interface SyncJob {
+  kind: "project" | "task" | "task_update" | "agreement" | "submission" | "review";
+  /** DB id (agreement는 프로젝트 id) */
+  id: string;
+  txSignature: string;
+  taskIndex?: number;
+  version?: number;
+  /** remove_task 확정 (DB 행 삭제) */
+  removed?: boolean;
+}
+
+export interface PendingCreate {
+  depositLamports: string;
+  teamSize: number;
+  /** 입금 기간·작업 기간 (초). 보낼 때 현재 시각에 더한다 */
+  windowSecs: number;
+  durationSecs: number;
 }

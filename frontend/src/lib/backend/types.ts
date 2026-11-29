@@ -178,7 +178,8 @@ export interface NotificationDto {
 
 /** POST /api/sync — 온체인 트랜잭션 결과를 오프체인 레코드에 반영 */
 export type SyncKind = "project" | "task" | "task_update" | "agreement" | "submission" | "review";
-export type SyncAction = "sent" | "failed" | "confirm";
+/** removed: remove_task 확인 후 DB 행 삭제 */
+export type SyncAction = "sent" | "failed" | "confirm" | "removed";
 
 export interface ApiErrorBody {
   error: string;
