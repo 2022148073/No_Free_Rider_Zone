@@ -119,6 +119,8 @@ create table if not exists tasks (
   unique (project_id, task_index)
 );
 create index if not exists tasks_project_idx on tasks (project_id);
+-- 담당자가 작업을 시작했다는 표시 (온체인에는 Todo 하나뿐이라 팀원 화면 동기화용. 금전과 무관)
+alter table tasks add column if not exists started_at timestamptz;
 
 -- AI 초안 (제안일 뿐이다. 적용해도 온체인 등록·합의를 대신하지 않는다)
 create table if not exists ai_drafts (
@@ -177,6 +179,17 @@ create table if not exists submissions (
   created_at       timestamptz not null default now()
 );
 create index if not exists submissions_task_idx on submissions (task_id, created_at desc);
+
+-- 제출 첨부 파일 (최대 5MB, 제출 하나에 하나). 원본 바이트는 DB에, 받는 것은 프로젝트 멤버만
+create table if not exists submission_files (
+  submission_id  uuid primary key references submissions (id) on delete cascade,
+  file_name      text not null check (char_length(file_name) between 1 and 200),
+  content_type   text not null default 'application/octet-stream',
+  size           int not null check (size between 1 and 5242880),
+  sha256         text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  data           bytea not null,
+  created_at     timestamptz not null default now()
+);
 
 -- 검토 사유 (승인/반려 투표 자체는 온체인 review_task). 제출 하나에 검토자당 한 번.
 create table if not exists reviews (
@@ -256,4 +269,5 @@ alter table agreements enable row level security;
 alter table change_requests enable row level security;
 alter table submissions enable row level security;
 alter table reviews enable row level security;
+alter table submission_files enable row level security;
 alter table notifications enable row level security;

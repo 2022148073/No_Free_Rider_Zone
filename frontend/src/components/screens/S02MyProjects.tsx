@@ -26,6 +26,7 @@ import {
   type DemoState,
   type Project,
   type ProjectFilter,
+  displayStatus,
 } from "@/lib/app";
 
 type Sort = "Default" | "Name" | "Deadline";
@@ -41,7 +42,7 @@ export function S02MyProjects() {
 
   const mine = state.projects.filter((p) => isMember(p, ME.wallet));
   let visible = mine.filter(
-    (p) => p.name.toLowerCase().includes(query.trim().toLowerCase()) && (state.filter === "All" || filterGroup(p.status) === state.filter),
+    (p) => p.name.toLowerCase().includes(query.trim().toLowerCase()) && (state.filter === "All" || filterGroup(displayStatus(p)) === state.filter),
   );
   if (sort === "Name") visible = [...visible].sort((a, b) => a.name.localeCompare(b.name));
   if (sort === "Deadline") visible = [...visible].sort((a, b) => a.deadline - b.deadline);
@@ -172,8 +173,13 @@ function ProjectCard({ project: p, now, list }: { project: Project; now: number;
         <strong className="mt-1 block text-base font-semibold text-ink">{usdc(amount)}</strong>
       </div>
       <div className={cn("mt-auto flex items-center justify-between gap-1.5 border-t border-line-strong pt-4", list && "mt-3")}>
-        <span className={cn("min-w-[89px] rounded-[5px] px-2.5 py-1.5 text-[10px]", p.status === "recruiting" ? "bg-info-soft text-info-ink" : "bg-brand-soft text-brand-ink")}>
-          {statusLabel(p.status)}
+        <span
+          className={cn(
+            "min-w-[89px] rounded-[5px] px-2.5 py-1.5 text-[10px]",
+            p.status === "recruiting" ? "bg-info-soft text-info-ink" : displayStatus(p) === "settled" ? "bg-success-soft text-success-ink" : "bg-brand-soft text-brand-ink",
+          )}
+        >
+          {statusLabel(displayStatus(p))}
         </span>
         <Link href={projectHome(p)} className={cn(btn.ghost, "gap-6 text-[11px]")}>
           Open project <Icon name="arrow" className="size-4 text-brand-light" />
@@ -184,7 +190,7 @@ function ProjectCard({ project: p, now, list }: { project: Project; now: number;
 }
 
 function Overview({ state, mine }: { state: DemoState; mine: Project[] }) {
-  const count = (g: string) => mine.filter((p) => filterGroup(p.status) === g).length;
+  const count = (g: string) => mine.filter((p) => filterGroup(displayStatus(p)) === g).length;
   const metrics = [
     ["Total projects", mine.length, "border-brand-light"],
     ["Completed", count("Done"), "border-success"],
@@ -216,7 +222,7 @@ function Overview({ state, mine }: { state: DemoState; mine: Project[] }) {
             <div className="my-3 h-1 overflow-hidden rounded-md bg-track">
               <div className="h-full bg-brand" style={{ width: `${Math.round(pr.completion * 100)}%` }} />
             </div>
-            <small className="text-[10px] text-ink-muted">{statusLabel(p.status)}</small>
+            <small className="text-[10px] text-ink-muted">{statusLabel(displayStatus(p))}</small>
           </div>
         );
       })}

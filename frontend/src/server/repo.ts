@@ -158,7 +158,8 @@ export async function getProjectDetail(actor: string, projectId: string): Promis
     db().query("select * from agreements where project_id = $1 order by version desc limit 1", [projectId]),
     db().query("select * from change_requests where project_id = $1 order by created_at", [projectId]),
     db().query(
-      `select s.* from submissions s join tasks t on t.id = s.task_id where t.project_id = $1 order by s.created_at`,
+      `select s.*, exists (select 1 from submission_files f where f.submission_id = s.id) as has_file
+       from submissions s join tasks t on t.id = s.task_id where t.project_id = $1 order by s.created_at`,
       [projectId],
     ),
   ]);
@@ -274,6 +275,7 @@ function toTask(r: Row): TaskContentDto {
     why: (r.why as string) ?? null,
     contentHash: r.content_hash as string,
     sync: sync(r),
+    startedAt: r.started_at ? iso(r.started_at) : null,
     pending: r.pending_hash
       ? { content: r.pending_content as TaskContentInput, hash: r.pending_hash as string, txSignature: (r.pending_tx as string) ?? null }
       : null,
@@ -328,6 +330,13 @@ export async function saveTaskContent(
   );
   if (!rows[0]) throw conflict("This task changed on-chain status. Reload and try again.");
   return toTask(rows[0]);
+}
+
+/** "Start task" 표시 (처음 한 번만 기록). 담당자 확인은 라우트가 온체인 Task로 한다 */
+export async function markTaskStarted(actor: string, projectId: string, taskId: string) {
+  await requireMember(projectId, actor);
+  await taskRow(projectId, taskId);
+  await db().query("update tasks set started_at = coalesce(started_at, now()) where id = $1 and project_id = $2", [taskId, projectId]);
 }
 
 /** 온체인에 올리기 전(draft/failed) 태스크만 지운다 */
@@ -492,6 +501,7 @@ function toSubmission(r: Row, reviews: Row[]): SubmissionDto {
     submissionHash: r.submission_hash as string,
     sync: sync(r),
     createdAt: iso(r.created_at),
+    hasFile: r.has_file === true,
     reviews: reviews.map((v) => ({
       id: v.id as string,
       reviewer: v.reviewer as string,
@@ -522,6 +532,49 @@ export async function createSubmission(
   );
   for (const m of await membersOf(projectId)) if (m.wallet !== actor) await notify(m.wallet, projectId, "review_requested", { taskId, submissionId: rows[0].id });
   return toSubmission(rows[0], []);
+}
+
+// ---------- 제출 첨부 파일 ----------
+
+export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+async function submissionOf(projectId: string, taskId: string, submissionId: string): Promise<Row> {
+  const rows = await db().query(
+    "select s.* from submissions s join tasks t on t.id = s.task_id where s.id = $1 and t.id = $2 and t.project_id = $3",
+    [submissionId, taskId, projectId],
+  );
+  if (!rows[0]) throw notFound("Submission not found.");
+  return rows[0];
+}
+
+/** 첨부 파일 저장 (제출자 본인, 제출 하나에 한 번, 파일 이름은 제출 기록과 같아야 한다) */
+export async function saveSubmissionFile(
+  actor: string,
+  projectId: string,
+  taskId: string,
+  submissionId: string,
+  f: { name: string; type: string; data: Uint8Array; sha256: string },
+) {
+  await requireMember(projectId, actor);
+  const sub = await submissionOf(projectId, taskId, submissionId);
+  if (sub.submitter !== actor) throw forbidden("Only the submitter can attach a file.");
+  if (sub.file_name !== f.name) throw badRequest("The file name does not match this submission.");
+  if (f.data.length < 1 || f.data.length > MAX_FILE_BYTES) throw badRequest("Files must be 5 MB or smaller.");
+  const rows = await db().query(
+    `insert into submission_files (submission_id, file_name, content_type, size, sha256, data) values ($1, $2, $3, $4, $5, $6)
+     on conflict (submission_id) do nothing returning submission_id`,
+    [submissionId, f.name, f.type || "application/octet-stream", f.data.length, f.sha256, f.data],
+  );
+  if (!rows[0]) throw conflict("A file is already attached to this submission.");
+}
+
+/** 첨부 파일 (프로젝트 멤버만) */
+export async function getSubmissionFile(actor: string, projectId: string, taskId: string, submissionId: string) {
+  await requireMember(projectId, actor);
+  await submissionOf(projectId, taskId, submissionId);
+  const rows = await db().query("select file_name, size, data from submission_files where submission_id = $1", [submissionId]);
+  if (!rows[0]) throw notFound("No file is attached to this submission.");
+  return { name: rows[0].file_name as string, data: rows[0].data as Uint8Array };
 }
 
 /** 검토 사유 저장. 자기 제출은 검토할 수 없고, 제출 하나에 한 번만 (투표 자체는 온체인 review_task) */

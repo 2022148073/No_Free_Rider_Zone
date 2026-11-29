@@ -10,7 +10,7 @@ import { Breadcrumb, ProjectGate } from "@/components/project/ProjectGate";
 import { DemoBar } from "@/components/ui/Badges";
 import { btn, card, cn } from "@/components/ui/styles";
 import { CancelNotice } from "@/components/project/CancelNotice";
-import { actions, countdown, inviteUrl, isServiceSession, ME, paidCount, poolUnits, routes, usdc, useNow, type Project } from "@/lib/app";
+import { actions, countdown, isServiceSession, ME, paidCount, perform, poolUnits, routes, usdc, useNow, type Project } from "@/lib/app";
 
 export function S05WaitingRoom() {
   return <ProjectGate allowed={["recruiting", "cancelled"]}>{(p) => <WaitingRoom project={p} />}</ProjectGate>;
@@ -23,11 +23,14 @@ function WaitingRoom({ project: p }: { project: Project }) {
   const ready = p.status === "recruiting" && p.members.length === p.teamSize && p.members.every((m) => m.paid);
   const me = p.members.find((m) => m.wallet === ME.wallet);
   const service = isServiceSession();
-  // 서비스 모드는 서버가 발급한 실제 초대 링크 (팀장 브라우저에만 코드가 있다)
-  const link = service ? (p.inviteCode ? inviteUrl(p.inviteCode, window.location.origin) : "Ask the leader for the invite link") : `https://nofreerider.zone/join/${p.inviteCode}`;
+  const leader = p.leader === ME.wallet;
+  // 서비스 모드는 서버가 발급한 실제 초대 링크. 이 브라우저에 코드가 없으면 팀장이 복사할 때 새로 발급한다
+  const shownLink = service ? (p.inviteCode ? `${window.location.host}/invite/${p.inviteCode}` : leader ? "Copy to create a new invite link" : "Ask the leader for the invite link") : `nofreerider.zone/join/${p.inviteCode}`;
   const open = p.teamSize - p.members.length;
 
   const copyLink = async () => {
+    const link = await perform.inviteLink(p.id, window.location.origin);
+    if (!link) return setCopy("failed");
     try {
       await navigator.clipboard.writeText(link);
       setCopy("done");
@@ -36,10 +39,11 @@ function WaitingRoom({ project: p }: { project: Project }) {
     }
   };
 
-  const write = () => {
-    actions.startAgreement(p.id);
-    router.push(routes.agreement(p.id));
+  // 서비스 모드: 멤버 확정(lock_members)이 온체인에서 끝난 뒤에만 이동한다. 팀장만 할 수 있다
+  const write = async () => {
+    if (await perform.startAgreement(p.id)) router.push(routes.agreement(p.id));
   };
+  const canWrite = ready && (!service || leader);
 
   return (
     <section aria-labelledby="waiting-title">
@@ -97,8 +101,8 @@ function WaitingRoom({ project: p }: { project: Project }) {
           <article className={cn(card, "p-[22px]")}>
             <h3 className="mb-3 text-[13px] font-semibold text-ink-soft">Invite link</h3>
             <div className="flex items-center justify-between gap-3 max-[1000px]:flex-wrap">
-              <span className="select-all break-all text-[13px] text-ink-muted">{link.replace("https://", "")}</span>
-              <button type="button" className={btn.secondary} onClick={copyLink}>
+              <span className="select-all break-all text-[13px] text-ink-muted">{shownLink}</span>
+              <button type="button" className={btn.secondary} onClick={copyLink} disabled={service && !leader && !p.inviteCode}>
                 {copy === "done" ? "Copied!" : "Copy link"}
               </button>
             </div>
@@ -122,8 +126,8 @@ function WaitingRoom({ project: p }: { project: Project }) {
           <article className={cn(card, "flex flex-1 flex-col p-[22px]")}>
             <h3 className="mb-3 text-[13px] font-semibold text-ink-soft">Deposit deadline</h3>
             <p className="mb-[23px] text-[23px] font-bold tracking-tight max-[1000px]:text-[19px]">{countdown(p.depositDeadline, now)}</p>
-            <button type="button" className={cn(btn.primary, "mt-auto h-[42px] w-full")} disabled={!ready} onClick={write}>
-              Write team agreement
+            <button type="button" className={cn(btn.primary, "mt-auto h-[42px] w-full")} disabled={!canWrite} onClick={write}>
+              {ready && service && !leader ? "Waiting for the leader to start" : "Write team agreement"}
             </button>
             <p className="mt-4 text-xs leading-relaxed text-ink-muted">
               If the team cancels before starting,

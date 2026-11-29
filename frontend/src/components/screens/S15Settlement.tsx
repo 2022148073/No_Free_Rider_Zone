@@ -10,7 +10,7 @@ import { Avatar } from "@/components/ui/Badges";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { btn, card, cn } from "@/components/ui/styles";
-import { actions, ME, notify, poolUnits, routes, settlementResults, shortWallet, usdc, useDemo, type Project } from "@/lib/app";
+import { ME, notify, poolUnits, routes, settlementResults, shortWallet, usdc, useDemo, type Project, perform, isServiceSession} from "@/lib/app";
 
 export function S15Settlement() {
   return <ProjectGate allowed={["settled"]}>{(p) => <Settlement project={p} />}</ProjectGate>;
@@ -24,6 +24,9 @@ function Settlement({ project: p }: { project: Project }) {
   const mine = results.find((r) => r.wallet === ME.wallet);
   const claimed = !!p.members.find((m) => m.wallet === ME.wallet)?.claimed;
   const anyRedistributed = results.some((r) => r.redistributed > 0);
+  const service = isServiceSession();
+  // 서비스 모드: 환급·인수 보상은 승인 때 이미 지급됐다. 수령(claim)으로 받는 것은 미완료분 정산 몫뿐이다
+  const claimable = service ? (mine?.redistributed ?? 0) : (mine?.final ?? 0);
 
   const breakdown = mine
     ? [
@@ -94,22 +97,25 @@ function Settlement({ project: p }: { project: Project }) {
               <p className="mb-5 text-[40px] font-bold leading-tight tracking-tight text-brand-ink max-[680px]:text-[34px]" data-testid="my-payout">
                 {usdc(mine.final)}
               </p>
-              <p className="mb-[26px] text-[13px] leading-relaxed text-ink-muted">{breakdown}</p>
+              <p className="mb-[26px] text-[13px] leading-relaxed text-ink-muted">
+                {breakdown}
+                {service && !claimed && claimable === 0 && <span className="mt-1 block text-ink-dim">Refunds were already paid to your wallet when your tasks were approved.</span>}
+              </p>
               <button
                 type="button"
                 className={cn(
                   "mt-auto flex min-h-11 w-full items-center justify-center gap-2 rounded-lg text-[13px] font-semibold",
                   claimed ? "cursor-default bg-success-soft text-success-ink" : "bg-linear-to-r from-brand-from to-brand-to text-white hover:brightness-110",
                 )}
-                disabled={claimed || mine.final === 0}
+                disabled={claimed || claimable === 0}
                 onClick={() => setClaimOpen(true)}
               >
                 <Icon name="wallet" />
-                {claimed ? "Received (mock)" : "Receive to my wallet"}
+                {claimed ? (service ? "Received" : "Received (mock)") : claimable === 0 ? "Nothing left to claim" : service ? `Claim ${usdc(claimable)}` : "Receive to my wallet"}
               </button>
               {claimed && (
                 <p className="mt-3 text-xs text-success-ink" role="status">
-                  Mock receipt recorded. No funds were transferred.
+                  {service ? "Paid to your wallet on-chain." : "Mock receipt recorded. No funds were transferred."}
                 </p>
               )}
             </section>
@@ -139,10 +145,9 @@ function Settlement({ project: p }: { project: Project }) {
           <button
             type="button"
             className={btn.primary}
-            onClick={() => {
-              actions.claim(p.id);
+            onClick={async () => {
               setClaimOpen(false);
-              notify("Payout received (mock).");
+              if (await perform.claim(p.id)) notify(isServiceSession() ? "Payout received." : "Payout received (mock).");
             }}
           >
             Confirm receipt

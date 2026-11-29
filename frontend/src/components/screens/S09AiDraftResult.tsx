@@ -27,6 +27,7 @@ import {
   useNow,
   type Project,
   type Task,
+  perform,
 } from "@/lib/app";
 
 export function S09AiDraftResult() {
@@ -67,8 +68,8 @@ function Result({ project: p }: { project: Project }) {
   const limit = overloadLimit(p.members.length);
   const warnings = draftWarnings(p, draft.tasks);
 
-  const use = () => {
-    actions.applyDraft(p.id);
+  const use = async () => {
+    if (!(await perform.applyDraft(p.id))) return;
     notify("Draft applied. Review the tasks before sending for signatures.");
     close();
   };

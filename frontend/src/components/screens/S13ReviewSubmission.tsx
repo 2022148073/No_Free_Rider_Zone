@@ -11,7 +11,6 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { btn, cn, input, label } from "@/components/ui/styles";
 import {
-  actions,
   approvalCount,
   boardRoute,
   formatDateTime,
@@ -23,6 +22,7 @@ import {
   useDemo,
   type Project,
   type Task,
+  perform,
 } from "@/lib/app";
 
 type Outcome = { kind: "approved" | "done" | "rejected"; text: string } | null;
@@ -52,17 +52,17 @@ function ReviewDialog({ project: p, task: t }: { project: Project; task: Task })
   const canReview = !mine && t.status === "review" && !reviewed && !outcome;
   const s = t.submission;
 
-  const approve = () => {
+  const approve = async () => {
     if (checked.length !== t.criteria.length) return setError("Check all agreed criteria before approving.");
     const willComplete = approvals + 1 >= need;
-    actions.reviewTask(p.id, t.id, "approved", "");
+    if (!(await perform.reviewTask(p.id, t.id, "approved", ""))) return;
     setOutcome(willComplete ? { kind: "done", text: "Threshold met — the task is done and its refund is confirmed." } : { kind: "approved", text: "Approval recorded. Waiting for the other reviewers." });
     notify(willComplete ? `${t.title} approved and completed.` : "Approval recorded.");
   };
 
-  const reject = () => {
+  const reject = async () => {
     if (!reason.trim()) return setError("Add a rejection reason before rejecting.");
-    actions.reviewTask(p.id, t.id, "rejected", reason);
+    if (!(await perform.reviewTask(p.id, t.id, "rejected", reason))) return;
     setOutcome({ kind: "rejected", text: `Changes requested. ${memberName(p, t.assignee)} can revise and resubmit.` });
     notify("Changes requested.");
   };
@@ -88,12 +88,12 @@ function ReviewDialog({ project: p, task: t }: { project: Project; task: Task })
 
         <section className="min-w-0 rounded-[14px] border border-line bg-panel p-4">
           <p className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-ink-dim">Submitted work</p>
-          <div className="mb-3.5 flex min-h-[200px] flex-col justify-center rounded-xl border border-line bg-subcard p-[26px]">
-            <h3 className="mb-2.5 text-[26px] font-bold tracking-tight">{t.title}</h3>
-            <p className="mb-4 text-[13px] text-ink-soft">{s ? `Submitted ${formatDateTime(s.at)}` : "No submission yet"}</p>
-            {[88, 100, 76, 62].map((w) => (
-              <span key={w} className="mb-2.5 block h-[7px] rounded-full bg-track" style={{ width: `${w}%` }} />
-            ))}
+          {/* 제출 요약: 무엇을 했는지 (작업 메모) */}
+          <div className="mb-3.5 rounded-xl border border-line bg-subcard p-5">
+            <h3 className="mb-1 text-[22px] font-bold tracking-tight">{t.title}</h3>
+            <p className="mb-4 text-xs text-ink-muted">{s ? `Submitted by ${memberName(p, t.assignee)} · ${formatDateTime(s.at)}` : "No submission yet"}</p>
+            <strong className="mb-1.5 block text-xs text-ink-soft">What was done</strong>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink">{s?.note || "No description was provided."}</p>
           </div>
           <div className="grid gap-3.5">
             <div>
@@ -109,13 +109,9 @@ function ReviewDialog({ project: p, task: t }: { project: Project; task: Task })
             {s?.fileName && (
               <div>
                 <strong className="mb-1.5 block text-xs text-ink-soft">Attachment</strong>
-                <span className="text-[13px] text-ink-muted">{s.fileName}</span>
+                <AttachmentRow projectId={p.id} taskId={t.id} submission={s} />
               </div>
             )}
-            <div>
-              <strong className="mb-1.5 block text-xs text-ink-soft">Note</strong>
-              <p className="text-[13px] leading-relaxed text-ink-muted">{s?.note ? `“${s.note}”` : "—"}</p>
-            </div>
           </div>
         </section>
 
@@ -246,6 +242,23 @@ function ResultBox({ tone, num, label: text, sub }: { tone: string; num: string;
         <div className="text-xs font-extrabold">{text}</div>
         <div className="text-[10px] leading-snug opacity-85">{sub}</div>
       </div>
+    </div>
+  );
+}
+
+/** 첨부 파일 이름 + 내려받기 (서버에 저장된 경우) */
+function AttachmentRow({ projectId, taskId, submission: s }: { projectId: string; taskId: string; submission: NonNullable<Task["submission"]> }) {
+  const href = perform.submissionFileUrl(projectId, taskId, s);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-subcard px-3 py-2.5">
+      <span className="min-w-0 break-all text-[13px] text-ink-soft">{s.fileName}</span>
+      {href ? (
+        <a href={href} download={s.fileName ?? undefined} className={btn.secondary}>
+          Download
+        </a>
+      ) : (
+        <span className="text-[11px] text-ink-dim">File not stored</span>
+      )}
     </div>
   );
 }

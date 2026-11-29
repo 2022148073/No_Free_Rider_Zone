@@ -12,7 +12,7 @@ import { checkSession, signIn, useAuthStatus, type AuthStatus } from "@/lib/back
 import { useNfrz, useWalletConnection } from "@/lib/solana";
 
 /** 팀원이 다른 브라우저에서 한 입금·서명·제출·승인을 반영하는 재조회 주기 */
-const POLL_MS = 15_000;
+const POLL_MS = 8_000;
 
 /** 서비스 세션이면 로그인 상태를 관리하고 현재 상태를 돌려준다 (데모 세션은 null) */
 export function useServiceAuth(state: DemoState): AuthStatus | null {

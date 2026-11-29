@@ -438,3 +438,13 @@ export function depositOwed(p: Project, wallet: string): boolean {
   const m = p.chain?.members.find((x) => x.wallet === wallet);
   return !!m && BigInt(m.deposited) > 0n && !m.claimed;
 }
+
+/** 마감 전에 모든 태스크가 승인 완료됐는지 (온체인에서는 승인 때마다 이미 전액 환급됨 → 사실상 끝난 프로젝트) */
+export function allWorkDone(p: Project): boolean {
+  return (p.status === "active" || p.status === "cleanup") && p.tasks.length > 0 && p.tasks.every((t) => t.status === "done");
+}
+
+/** 화면 표시용 단계: 모든 태스크가 승인 완료됐으면 마감 전이라도 "Done"(settled)으로 보여 준다 (온체인 상태는 그대로) */
+export function displayStatus(p: Project): Project["status"] {
+  return allWorkDone(p) ? "settled" : p.status;
+}

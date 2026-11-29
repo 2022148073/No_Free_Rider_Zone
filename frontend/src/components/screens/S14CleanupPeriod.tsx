@@ -12,7 +12,7 @@ import { Avatar, DemoBar, ProjectStatusPill, TaskStatusPill } from "@/components
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { btn, cn } from "@/components/ui/styles";
-import { actions, canTakeOver, countdown, memberName, ME, notify, routes, taskValues, usdc, useNow, type Project, type Task } from "@/lib/app";
+import { canTakeOver, countdown, memberName, ME, notify, routes, taskValues, usdc, useNow, type Project, type Task, perform, displayStatus } from "@/lib/app";
 
 export function S14CleanupPeriod() {
   return <ProjectGate allowed={["cleanup"]}>{(p) => <Cleanup project={p} />}</ProjectGate>;
@@ -30,10 +30,10 @@ function Cleanup({ project: p }: { project: Project }) {
   const open = p.tasks.filter((t) => t.status !== "done");
   const takeable = p.tasks.filter((t) => canTakeOver(p, t, ME.wallet)).length;
 
-  const takeOver = (t: Task) => {
-    actions.takeOver(p.id, t.id);
+  const takeOver = async (t: Task) => {
     setConfirmId(null);
     setDetailId(null);
+    if (!(await perform.takeOver(p.id, t.id))) return;
     notify(`You took over ${t.title}. Submit it before the cleanup period ends.`);
   };
 
@@ -45,7 +45,7 @@ function Cleanup({ project: p }: { project: Project }) {
           {p.name}
         </h2>
         <div className="flex shrink-0 items-center gap-2">
-          <ProjectStatusPill status={p.status} />
+          <ProjectStatusPill status={displayStatus(p)} />
           <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-subcard px-2.5 py-1.5 text-xs font-medium text-ink-soft">
             <Icon name="clock" className="size-3.5" />
             {countdown(p.cleanupEndsAt ?? now, now)}
@@ -167,9 +167,8 @@ function Cleanup({ project: p }: { project: Project }) {
           <button
             type="button"
             className={btn.primary}
-            onClick={() => {
-              actions.finalizeSettlement(p.id);
-              router.push(routes.settlement(p.id));
+            onClick={async () => {
+              if (await perform.finalizeSettlement(p.id)) router.push(routes.settlement(p.id));
             }}
           >
             Settle project

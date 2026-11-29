@@ -31,7 +31,7 @@ const detail: ProjectDetailDto = {
   createdAt: "2026-11-29T00:00:00Z",
   workingStyles: {},
   tasks: [
-    { id: "22222222-2222-4222-8222-222222222222", taskIndex: 0, taskPda: "T0".padEnd(43, "x"), title: "Research", description: "d", criteria: ["c"], due: "2026-12-10", hours: 4, why: null, contentHash: "11".repeat(32), sync, pending: null },
+    { id: "22222222-2222-4222-8222-222222222222", taskIndex: 0, taskPda: "T0".padEnd(43, "x"), title: "Research", description: "d", criteria: ["c"], due: "2026-12-10", hours: 4, why: null, contentHash: "11".repeat(32), sync, startedAt: null, pending: null },
   ],
   draft: null,
   agreement: null,
@@ -129,6 +129,13 @@ describe("mergeServerProject", () => {
     expect(t0.reviews.map((r) => r.reviewer)).toEqual([A]);
     expect(t1.title).toMatch(/details unavailable/);
     expect(taskValues(p)[t0.id]).toBe(Number((3n * SOL * 60n) / 100n));
+  });
+
+  it("담당자가 Start한 태스크(DB started_at)는 다른 팀원 화면에서도 진행 중", () => {
+    const v = view({ status: "Active", pool: 2n * SOL, members: [member(A, SOL), member(B, SOL)] });
+    const started = { ...detail, tasks: [{ ...detail.tasks[0], startedAt: "2026-11-29T05:00:00Z" }] };
+    expect(mergeServerProject(undefined, detail, v, [task(0, B, 100)]).tasks[0].status).toBe("ready");
+    expect(mergeServerProject(undefined, started, v, [task(0, B, 100)]).tasks[0].status).toBe("progress");
   });
 
   it("정산: 환급은 Task.refunded, 정산금은 수령 기록(settlement) 기준", () => {

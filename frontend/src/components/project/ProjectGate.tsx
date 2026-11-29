@@ -3,11 +3,11 @@
 // 경로의 [projectId]로 프로젝트를 찾고, 멤버 여부·진행 단계가 맞을 때만 화면을 그린다. 소유자: C
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, type ReactNode } from "react";
 
 import { btn, card } from "@/components/ui/styles";
-import { isMember, ME, projectHome, routes, statusLabel, useDemo, type DemoState, type Project, type ProjectStatus } from "@/lib/app";
+import { isMember, isServiceSession, ME, projectHome, routes, statusLabel, useDemo, type DemoState, type Project, type ProjectStatus } from "@/lib/app";
 
 interface GateProps {
   /** 이 화면을 쓸 수 있는 프로젝트 단계 */
@@ -41,14 +41,26 @@ export function ProjectGate({ allowed, children }: GateProps) {
   }
   if (!allowed.includes(project.status)) {
     return (
-      <Notice title="This step isn't available" body={`${project.name} is currently in the “${statusLabel(project.status)}” stage.`}>
+      <>
+        {/* 서비스 모드: 팀원이 다음 단계로 넘겼으면(재조회로 감지) 지금 단계 화면으로 자동 이동 → 각자 서명할 화면에 도착한다 */}
+        {isServiceSession(state) && <FollowStage href={projectHome(project)} />}
+        <Notice title="This step isn't available" body={`${project.name} is currently in the “${statusLabel(project.status)}” stage.`}>
         <Link href={projectHome(project)} className={btn.primary}>
           Go to the current step
         </Link>
-      </Notice>
+        </Notice>
+      </>
     );
   }
   return <>{children(project, state)}</>;
+}
+
+function FollowStage({ href }: { href: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace(href);
+  }, [href, router]);
+  return null;
 }
 
 function Notice({ title, body, children }: { title: string; body: string; children: ReactNode }) {

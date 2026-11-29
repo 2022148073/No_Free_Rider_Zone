@@ -418,16 +418,48 @@ async function sendTx(label: string, run: () => Promise<string>, job?: Omit<Sync
       if (job && e.signature) queueJob({ ...job, txSignature: e.signature });
       notify(`${label}: sent, still confirming. It will be checked again — don't resend.`);
     } else notify(`${label} failed: ${errorMessage(e)}`);
-    throw e;
+    throw shown(e);
   }
   notify(`${label}: confirmed on-chain.`);
   if (job) await syncTx({ ...job, txSignature: sig });
   return sig;
 }
 
-/** 화면이 await 하지 않는 액션용: 오류는 이미 알렸으므로 삼킨다 */
-function fire(p: Promise<unknown>) {
-  p.catch(() => {});
+/** 이미 알림으로 보여 준 오류 (같은 오류를 두 번 알리지 않는다) */
+const SHOWN = new WeakSet<object>();
+function shown<E>(e: E): E {
+  if (e && typeof e === "object") SHOWN.add(e);
+  return e;
+}
+
+/**
+ * 화면이 await 하지 않는 액션용. 트랜잭션 오류는 sendTx가 이미 알렸고,
+ * 그 밖의 오류(서버 저장 실패·검증·조회 실패)는 여기서 알린다 — 조용히 실패하지 않게.
+ */
+function fire(p: Promise<unknown>, label = "Action") {
+  void run(p, label);
+}
+
+/** await 하는 화면용: 성공하면 true, 실패하면 이유를 알리고 false */
+async function run(p: Promise<unknown>, label: string): Promise<boolean> {
+  try {
+    await p;
+    return true;
+  } catch (e) {
+    if (!(e && typeof e === "object" && SHOWN.has(e))) notify(`${label} failed: ${errorMessage(e)}`);
+    return false;
+  }
+}
+
+/** 진행 중인 동작 (같은 버튼을 다시 눌러 트랜잭션이 두 번 나가지 않게) */
+const inFlight = new Set<string>();
+function once(key: string, start: () => Promise<boolean>): Promise<boolean> {
+  if (inFlight.has(key)) {
+    notify("Still waiting for the previous request — check your wallet.");
+    return Promise.resolve(false);
+  }
+  inFlight.add(key);
+  return start().finally(() => inFlight.delete(key));
 }
 
 /** AI 초안·편집기에서 저장한 태스크 1개를 온체인에 올린다 (새로 만들기 또는 수정) */
@@ -437,13 +469,13 @@ async function saveTaskOnChain(id: string, task: Task, label: string) {
   if (p!.status !== "agreement") throw new NfrzError("InvalidStatus");
   if (!task.assignee || !p!.chain!.members.some((m) => m.wallet === task.assignee)) {
     notify("Assign the task to a member who has deposited on-chain.");
-    throw new NfrzError("NotMember");
+    throw shown(new NfrzError("NotMember"));
   }
   if (!Number.isInteger(task.points) || task.points < 1 || task.points > 100) throw new NfrzError("PointsOutOfRange");
   const isNew = !p!.tasks.find((t) => t.id === task.id)?.chain;
   if (isNew && p!.chain!.taskCount >= NFR_LIMITS.maxTasks) {
     notify(`This project already created ${NFR_LIMITS.maxTasks} tasks on-chain (deleted ones count too). No more tasks can be added.`);
-    throw new NfrzError("TooManyTasks");
+    throw shown(new NfrzError("TooManyTasks"));
   }
   // 화면에는 바로 보여 준다 (온체인 전이면 담당자·포인트는 이 브라우저의 입력값)
   updateProject(id, (q) => {
@@ -466,7 +498,7 @@ async function saveTaskOnChain(id: string, task: Task, label: string) {
     } catch (e) {
       if (e instanceof NfrzError && e.code === "TxTimeout" && e.signature) queueJob({ kind: "task", id: task.id, txSignature: e.signature, taskIndex: index });
       notify(`${label} failed: ${errorMessage(e)}`);
-      throw e;
+      throw shown(e);
     }
   }
 }
@@ -507,7 +539,7 @@ const onchain = {
     } catch (e) {
       if (e instanceof NfrzError && e.code === "TxTimeout" && e.signature) queueJob({ kind: "project", id, txSignature: e.signature });
       notify(`Create project failed: ${errorMessage(e)}`);
-      throw e;
+      throw shown(e);
     } finally {
       await refreshProject(id).catch(() => {});
     }
@@ -570,8 +602,8 @@ const onchain = {
       if (hash !== ag.agreementHash) throw new NfrzError("AgreementHashMismatch");
       await sendTx("Send for signature", () => chain().proposeAgreement(pda, hash), { kind: "agreement", id, version: ag.version });
     } catch (e) {
-      if (!(e instanceof NfrzError)) notify(`Send for signature failed: ${errorMessage(e)}`);
-      throw e;
+      notify(`Send for signature failed: ${errorMessage(e)}`);
+      throw shown(e);
     } finally {
       await refreshProject(id).catch(() => {});
     }
@@ -584,8 +616,9 @@ const onchain = {
       const [view, tasks] = await loadChain(pda);
       if (!view) throw new NfrzError("NotFound", "Could not read the project on-chain.");
       const hash = await agreementHashFromChain(view, tasks);
-      const d = await api.project(id);
-      if (hash !== view.agreementHash || (d.agreement && d.agreement.agreementHash !== hash)) {
+      // 온체인 해시 = 온체인 태스크로 다시 계산한 해시여야 서명한다. 서버 합의서 기록은 읽을 수 있을 때만 함께 비교
+      const d = await api.project(id).catch(() => null);
+      if (hash !== view.agreementHash || (d?.agreement && d.agreement.agreementHash !== hash)) {
         notify("The agreement on-chain does not match the current tasks. Don't sign — request changes instead.");
         return;
       }
@@ -605,11 +638,13 @@ const onchain = {
     }
   },
 
-  async submit(id: string, taskId: string, submission: Omit<Submission, "at">) {
+  async submit(id: string, taskId: string, submission: Omit<Submission, "at">, file?: File | null) {
     const t = findProject(id)?.tasks.find((x) => x.id === taskId);
     if (!t?.chain) throw new NfrzError("NotFound", "This task is not on-chain.");
     try {
       const sub = await api.submit(id, taskId, { url: submission.url, note: submission.note, fileName: submission.fileName, checked: submission.checked });
+      // 첨부 파일은 트랜잭션 전에 올린다 (실패하면 제출 트랜잭션을 보내지 않는다)
+      if (file) await api.uploadSubmissionFile(id, taskId, sub.id, file);
       await sendTx("Submit task", () => chain().submitTask(t.chain!.address, sub.submissionHash), { kind: "submission", id: sub.id });
     } finally {
       await refreshProject(id).catch(() => {});
@@ -746,17 +781,17 @@ export const actions = {
 
   /** S5 (서비스 모드): 온체인 생성이 안 된 프로젝트를 다시 생성 (팀장) */
   retryCreateOnChain(id: string) {
-    fire(onchain.createOnChain(id));
+    fire(onchain.createOnChain(id), "Create project");
   },
 
   /** S5·S7·S10 (서비스 모드): 시작 전 마감이 지난 프로젝트 취소 + 내 보증금 반환 */
   cancelAndWithdraw(id: string) {
-    fire(onchain.cancelAndWithdraw(id));
+    fire(onchain.cancelAndWithdraw(id), "Cancel & withdraw");
   },
 
   /** S5 (서비스 모드): 보증금을 넣고 온체인 멤버로 참여 */
   deposit(id: string) {
-    fire(onchain.deposit(id));
+    fire(onchain.deposit(id), "Deposit");
   },
 
   /** 서비스 모드: 초대 링크 수락 → 프로젝트 오프체인 데이터를 받아 온다. 프로젝트 id를 돌려준다 */
@@ -871,7 +906,7 @@ export const actions = {
 
   // S5 → S7
   startAgreement(id: string) {
-    if (isServiceSession()) return fire(onchain.lockMembers(id));
+    if (isServiceSession()) return fire(onchain.lockMembers(id), "Start agreement");
     updateProject(id, (p) => {
       if (p.status === "recruiting" && p.members.length === p.teamSize && p.members.every((m) => m.paid)) {
         p.status = "agreement";
@@ -881,7 +916,7 @@ export const actions = {
 
   // S7
   saveTask(id: string, task: Task) {
-    if (isServiceSession()) return fire(onchain.saveTask(id, task));
+    if (isServiceSession()) return fire(onchain.saveTask(id, task), "Save task");
     updateProject(id, (p) => {
       if (p.status !== "agreement") return;
       const i = p.tasks.findIndex((t) => t.id === task.id);
@@ -891,7 +926,7 @@ export const actions = {
   },
 
   deleteTask(id: string, taskId: string) {
-    if (isServiceSession()) return fire(onchain.deleteTask(id, taskId));
+    if (isServiceSession()) return fire(onchain.deleteTask(id, taskId), "Remove task");
     updateProject(id, (p) => {
       if (p.status === "agreement") p.tasks = p.tasks.filter((t) => t.id !== taskId);
     });
@@ -967,7 +1002,7 @@ export const actions = {
 
   /** 초안을 합의서 편집(S7)에 적용한다. 온체인 등록·팀 합의를 대신하지 않는다 */
   applyDraft(id: string) {
-    if (isServiceSession()) return fire(onchain.applyDraft(id));
+    if (isServiceSession()) return fire(onchain.applyDraft(id), "Apply draft");
     updateProject(id, (p) => {
       if (p.status !== "agreement" || !p.draft) return;
       p.tasks = p.draft.tasks.map((t) => ({ ...t }));
@@ -989,7 +1024,7 @@ export const actions = {
 
   // S10
   sign(id: string) {
-    if (isServiceSession()) return fire(onchain.sign(id));
+    if (isServiceSession()) return fire(onchain.sign(id), "Sign agreement");
     const at = Date.now();
     updateProject(id, (p) => {
       const me = meIn(p);
@@ -1010,7 +1045,7 @@ export const actions = {
   },
 
   requestChanges(id: string, note: string) {
-    if (isServiceSession()) return fire(onchain.requestChanges(id, note));
+    if (isServiceSession()) return fire(onchain.requestChanges(id, note), "Request changes");
     const at = Date.now();
     updateProject(id, (p) => {
       if (p.status !== "signing") return;
@@ -1022,16 +1057,20 @@ export const actions = {
 
   // S12
   startTask(id: string, taskId: string) {
+    let started = false;
     updateProject(id, (p) => {
       const t = p.tasks.find((x) => x.id === taskId);
       if (t && t.assignee === ME.wallet && t.status === "ready" && (p.status === "active" || p.status === "cleanup")) {
         t.status = "progress";
+        started = true;
       }
     });
+    // 서비스 모드: 팀원 화면에도 "진행 중"으로 보이도록 서버에 기록 (온체인 상태는 아님)
+    if (started && isServiceSession()) fire(api.startTask(id, taskId), "Start task");
   },
 
   submitTask(id: string, taskId: string, submission: Omit<Submission, "at">) {
-    if (isServiceSession()) return fire(onchain.submit(id, taskId, submission));
+    if (isServiceSession()) return fire(onchain.submit(id, taskId, submission), "Submit task");
     const at = Date.now();
     updateProject(id, (p) => {
       const t = p.tasks.find((x) => x.id === taskId);
@@ -1055,7 +1094,7 @@ export const actions = {
 
   // S13
   reviewTask(id: string, taskId: string, decision: "approved" | "rejected", reason: string) {
-    if (isServiceSession()) return fire(onchain.review(id, taskId, decision, reason));
+    if (isServiceSession()) return fire(onchain.review(id, taskId, decision, reason), "Review");
     const at = Date.now();
     updateProject(id, (p) => {
       const t = p.tasks.find((x) => x.id === taskId);
@@ -1095,7 +1134,7 @@ export const actions = {
 
   // S14
   takeOver(id: string, taskId: string) {
-    if (isServiceSession()) return fire(onchain.takeOver(id, taskId));
+    if (isServiceSession()) return fire(onchain.takeOver(id, taskId), "Take over");
     updateProject(id, (p) => {
       const t = p.tasks.find((x) => x.id === taskId);
       if (!t || !canTakeOver(p, t, ME.wallet)) return;
@@ -1124,3 +1163,52 @@ export const actions = {
 };
 
 export const DEFAULT_DEPOSIT_UNITS = 10 * USDC;
+
+/**
+ * 상태를 바꾸는 버튼용 (await 가능). 서비스 모드는 트랜잭션·재조회가 끝난 뒤 성공 여부를 돌려주므로,
+ * 화면은 성공했을 때만 다음 화면으로 이동한다 (지갑 승인 중에 다음 단계 화면이 "이용할 수 없음"으로 보이지 않게).
+ * 데모·목업은 기존 actions를 그대로 부르고 바로 true.
+ */
+const demo = (f: () => void) => {
+  f();
+  return Promise.resolve(true);
+};
+export const perform = {
+  startAgreement: (id: string) => (isServiceSession() ? once(`lock:${id}`, () => run(onchain.lockMembers(id), "Start agreement")) : demo(() => actions.startAgreement(id))),
+  applyDraft: (id: string) => (isServiceSession() ? once(`draft:${id}`, () => run(onchain.applyDraft(id), "Apply draft")) : demo(() => actions.applyDraft(id))),
+  sendForSignature: (id: string) => (isServiceSession() ? once(`propose:${id}`, () => run(onchain.propose(id), "Send for signature")) : demo(() => actions.sendForSignature(id))),
+  sign: (id: string) => (isServiceSession() ? once(`sign:${id}`, () => run(onchain.sign(id), "Sign agreement")) : demo(() => actions.sign(id))),
+  requestChanges: (id: string, note: string) => (isServiceSession() ? once(`changes:${id}`, () => run(onchain.requestChanges(id, note), "Request changes")) : demo(() => actions.requestChanges(id, note))),
+  submitTask: (id: string, taskId: string, s: Omit<Submission, "at">, file?: File | null) =>
+    isServiceSession() ? once(`submit:${taskId}`, () => run(onchain.submit(id, taskId, s, file), "Submit task")) : demo(() => actions.submitTask(id, taskId, s)),
+
+  /** 첨부 파일 내려받기 주소 (서비스 모드, 서버에 저장된 경우만) */
+  submissionFileUrl: (projectId: string, taskId: string, s: Submission | null): string | null =>
+    isServiceSession() && s?.id && s.hasFile ? api.submissionFileUrl(projectId, taskId, s.id) : null,
+  reviewTask: (id: string, taskId: string, decision: "approved" | "rejected", reason: string) =>
+    isServiceSession() ? once(`review:${taskId}`, () => run(onchain.review(id, taskId, decision, reason), "Review")) : demo(() => actions.reviewTask(id, taskId, decision, reason)),
+  endWorkPeriod: (id: string) => (isServiceSession() ? once(`end:${id}`, () => run(onchain.simple(id, "End work period", (pda) => chain().endWorkPeriod(pda)), "End work period")) : demo(() => actions.endWorkPeriod(id))),
+  takeOver: (id: string, taskId: string) => (isServiceSession() ? once(`takeover:${taskId}`, () => run(onchain.takeOver(id, taskId), "Take over")) : demo(() => actions.takeOver(id, taskId))),
+  finalizeSettlement: (id: string) => (isServiceSession() ? once(`settle:${id}`, () => run(onchain.simple(id, "Settle project", (pda) => chain().settleProject(pda)), "Settle project")) : demo(() => actions.finalizeSettlement(id))),
+  claim: (id: string) => (isServiceSession() ? once(`claim:${id}`, () => run(onchain.simple(id, "Claim settlement", (pda) => chain().claimSettlement(pda)), "Claim settlement")) : demo(() => actions.claim(id))),
+
+  /**
+   * 실제 초대 링크. 서비스 모드에서 이 브라우저에 코드가 없으면 팀장은 서버에서 새로 발급받는다 (팀원은 null).
+   * 데모는 예전 표시용 주소.
+   */
+  async inviteLink(id: string, origin: string): Promise<string | null> {
+    const p = findProject(id);
+    if (!p) return null;
+    if (!isServiceSession()) return `https://nofreerider.zone/join/${p.inviteCode}`;
+    if (p.inviteCode) return inviteUrl(p.inviteCode, origin);
+    if (p.leader !== ME.wallet) return null;
+    try {
+      const inv = await api.createInvite(id, Math.min(5, Math.max(1, p.teamSize - 1)), 72);
+      updateProject(id, (q) => void (q.inviteCode = inv.code));
+      return inviteUrl(inv.code, origin);
+    } catch (e) {
+      notify(`Could not create an invite link: ${errorMessage(e)}`);
+      return null;
+    }
+  },
+};

@@ -56,6 +56,8 @@ export interface TaskContentDto extends TaskContentInput {
   why: string | null;
   contentHash: Hash32;
   sync: SyncDto;
+  /** 담당자가 "Start task"를 누른 시각 (진행 중 표시, 온체인 상태 아님) */
+  startedAt: string | null;
   /** 확정 후 update_task로 올릴 수정안 */
   pending: { content: TaskContentInput; hash: Hash32; txSignature: string | null } | null;
 }
@@ -121,6 +123,8 @@ export interface SubmissionDto {
   submissionHash: Hash32;
   sync: SyncDto;
   createdAt: string;
+  /** 첨부 파일이 서버에 저장돼 있어 내려받을 수 있는지 */
+  hasFile: boolean;
   reviews: ReviewDto[];
 }
 

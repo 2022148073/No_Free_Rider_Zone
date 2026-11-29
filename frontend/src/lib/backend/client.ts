@@ -80,8 +80,26 @@ export const api = {
   closeDraft: (projectId: string, draftId: string, status: "applied" | "discarded") => call<{ ok: true }>("PATCH", `/api/projects/${enc(projectId)}/draft`, { draftId, status }),
   createAgreement: (projectId: string, body: unknown) => call<AgreementDto>("POST", `/api/projects/${enc(projectId)}/agreements`, body),
   requestChanges: (projectId: string, note: string) => call<{ ok: true }>("POST", `/api/projects/${enc(projectId)}/change-requests`, { note }),
+  startTask: (projectId: string, taskId: string) => call<{ ok: true }>("POST", `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}/start`),
   submit: (projectId: string, taskId: string, s: { url: string; note: string; fileName: string | null; checked: number[] }) =>
     call<SubmissionDto>("POST", `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}/submissions`, s),
+  /** 제출 첨부 파일 업로드 (multipart) */
+  async uploadSubmissionFile(projectId: string, taskId: string, submissionId: string, file: File): Promise<void> {
+    const form = new FormData();
+    form.append("file", file);
+    let res: Response;
+    try {
+      res = await fetch(`/api/projects/${enc(projectId)}/tasks/${enc(taskId)}/submissions/${enc(submissionId)}/file`, { method: "POST", body: form, credentials: "same-origin" });
+    } catch {
+      throw new ApiError(0, "NETWORK", "Could not upload the file. Check your connection.");
+    }
+    if (!res.ok) {
+      const data = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+      throw new ApiError(res.status, data?.code ?? "HTTP_ERROR", data?.error ?? `Upload failed (${res.status}).`);
+    }
+  },
+  /** 첨부 파일 내려받기 주소 (같은 출처 쿠키로 인증) */
+  submissionFileUrl: (projectId: string, taskId: string, submissionId: string) => `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}/submissions/${enc(submissionId)}/file`,
   review: (projectId: string, taskId: string, r: { submissionId: string; decision: "approved" | "rejected"; reason: string }) =>
     call<{ id: string }>("POST", `/api/projects/${enc(projectId)}/tasks/${enc(taskId)}/reviews`, r),
 

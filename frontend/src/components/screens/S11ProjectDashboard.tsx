@@ -2,6 +2,7 @@
 
 // S11 / Project dashboard. 칸반 보드 → 카드 클릭 시 S12(상세·제출) 또는 S13(검토). 마감 처리 후 S14. 소유자: D
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -12,7 +13,7 @@ import { DemoBar, ProjectStatusPill } from "@/components/ui/Badges";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { btn } from "@/components/ui/styles";
-import { actions, daysLeft, ME, routes, useNow, type Project } from "@/lib/app";
+import { allWorkDone, daysLeft, displayStatus, isServiceSession, ME, perform, routes, useNow, type Project } from "@/lib/app";
 
 export function S11ProjectDashboard() {
   return <ProjectGate allowed={["active"]}>{(p) => <Dashboard project={p} />}</ProjectGate>;
@@ -32,14 +33,25 @@ function Dashboard({ project: p }: { project: Project }) {
           {p.name}
         </h2>
         <div className="flex shrink-0 items-center gap-2">
-          <ProjectStatusPill status={p.status} />
+          <ProjectStatusPill status={displayStatus(p)} />
           <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-subcard px-2.5 py-1.5 text-xs font-medium text-ink-soft">
             <Icon name="clock" className="size-3.5" />
-            {daysLeft(p.deadline, now)}
+            {allWorkDone(p) ? "All tasks done" : daysLeft(p.deadline, now)}
           </span>
         </div>
       </div>
 
+      {allWorkDone(p) && (
+        <div role="status" className="mb-5 flex flex-wrap items-center gap-3 rounded-lg bg-success-soft px-4 py-3 text-[13px] text-success-ink">
+          <span className="flex-1">
+            <strong className="font-semibold">All work is done.</strong> Every task was approved and each deposit was refunded on approval.
+            {isServiceSession() ? " Nothing is left in the pool — the project closes on-chain after the deadline." : ""}
+          </span>
+          <Link href={routes.report(p.id)} className={btn.primary}>
+            View contribution report
+          </Link>
+        </div>
+      )}
       <TeamStrip project={p} />
       <TaskBoard project={p} />
 
@@ -73,9 +85,8 @@ function Dashboard({ project: p }: { project: Project }) {
           <button
             type="button"
             className={btn.primary}
-            onClick={() => {
-              actions.endWorkPeriod(p.id);
-              router.push(routes.cleanup(p.id));
+            onClick={async () => {
+              if (await perform.endWorkPeriod(p.id)) router.push(routes.cleanup(p.id));
             }}
           >
             Start cleanup period
