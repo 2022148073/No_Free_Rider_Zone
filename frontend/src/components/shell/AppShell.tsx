@@ -2,6 +2,7 @@
 
 // S2~S16 공통 틀: 왼쪽 사이드바 + 상단 바. 세션(지갑 연결 또는 데모 지갑)이 없으면 S1로 보낸다. 소유자: C
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
@@ -96,10 +97,14 @@ function Sidebar({ state }: { state: DemoState }) {
 
   return (
     <aside className="sticky top-0 flex h-dvh flex-col overflow-y-auto border-r print:hidden border-line bg-sidebar px-3 pt-[26px] max-[680px]:static max-[680px]:h-auto max-[680px]:overflow-visible max-[680px]:flex-row max-[680px]:items-center max-[680px]:gap-3 max-[680px]:py-3">
-      <Link href={routes.projects} className="mx-3 mb-[30px] block text-2xl font-bold leading-tight tracking-tight max-[680px]:m-0 max-[680px]:text-base">
-        No Free
-        <br className="max-[680px]:hidden" /> Rider Zone
-        <span className="mt-2 block h-[3px] w-[34px] bg-brand max-[680px]:hidden" />
+      {/* 로고가 첫 줄, 앱 이름이 다음 줄 (좁은 화면에서는 한 줄로 나란히) */}
+      <Link href={routes.projects} className="mx-3 mb-[30px] block max-[680px]:m-0 max-[680px]:flex max-[680px]:items-center max-[680px]:gap-2">
+        <Image src="/logo.png" alt="" width={48} height={48} priority className="mb-3.5 size-12 rounded-[11px] max-[680px]:mb-0 max-[680px]:size-7 max-[680px]:rounded-md" />
+        <span className="block text-2xl font-bold leading-tight tracking-tight max-[680px]:text-base">
+          No Free
+          <br className="max-[680px]:hidden" /> Rider Zone
+          <span className="mt-2 block h-[3px] w-[34px] bg-brand max-[680px]:hidden" />
+        </span>
       </Link>
 
       <div className="contents max-[680px]:hidden">
