@@ -7,9 +7,12 @@ import { useEffect, useRef } from "react";
 
 import { Dialog } from "@/components/ui/Dialog";
 import { btn, cn } from "@/components/ui/styles";
-import { actions, isServiceSession, notify, shortWallet, type DemoState } from "@/lib/app";
+import { actions, isServiceSession, notify, setChainApi, shortWallet, type DemoState } from "@/lib/app";
 import { checkSession, signIn, useAuthStatus, type AuthStatus } from "@/lib/backend/auth";
-import { useWalletConnection } from "@/lib/solana";
+import { useNfrz, useWalletConnection } from "@/lib/solana";
+
+/** 팀원이 다른 브라우저에서 한 입금·서명·제출·승인을 반영하는 재조회 주기 */
+const POLL_MS = 15_000;
 
 /** 서비스 세션이면 로그인 상태를 관리하고 현재 상태를 돌려준다 (데모 세션은 null) */
 export function useServiceAuth(state: DemoState): AuthStatus | null {
@@ -18,6 +21,21 @@ export function useServiceAuth(state: DemoState): AuthStatus | null {
   const wallet = state.wallet;
   const synced = useRef<string | null>(null);
   const warned = useRef<string | null>(null);
+  const { api: chainApi } = useNfrz();
+
+  // 연결된 지갑으로 서명하는 체인 API를 저장소에 넘긴다 (조회·트랜잭션)
+  useEffect(() => {
+    setChainApi(service ? chainApi : null);
+  }, [service, chainApi]);
+
+  // 로그인된 동안 주기적으로 서버·온체인을 다시 읽는다 (탭이 보일 때만)
+  useEffect(() => {
+    if (!service || status.kind !== "signed-in" || status.wallet !== wallet) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") actions.poll().catch(() => {});
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [service, status, wallet]);
 
   useEffect(() => {
     if (service && wallet) void checkSession(wallet);

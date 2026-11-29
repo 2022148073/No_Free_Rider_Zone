@@ -9,8 +9,10 @@ export class NfrzError extends Error {
   constructor(
     public readonly code: NfrzErrorCode,
     message?: string,
+    /** 전송된 트랜잭션 (TxTimeout·TxFailed). 이 서명으로 상태를 확인하고 같은 요청을 다시 보내지 않는다 */
+    public readonly signature?: string,
   ) {
-    super(message ?? code);
+    super(message ?? MESSAGES[code] ?? code);
     this.name = "NfrzError";
   }
 }
@@ -49,11 +51,14 @@ const MESSAGES: Record<NfrzErrorCode, string> = {
   MathOverflow: "Amount calculation error.",
   WalletNotConnected: "Connect your wallet first.",
   UserRejected: "The request was rejected in your wallet.",
+  TxFailed: "The transaction failed on-chain.",
+  TxTimeout: "The transaction was sent but is not confirmed yet. It will be checked again — don't resend it.",
   NotFound: "Not found.",
   Unknown: "Something went wrong.",
 };
 
 export function errorMessage(e: unknown): string {
-  if (e instanceof NfrzError) return MESSAGES[e.code];
+  if (e instanceof NfrzError) return e.message || MESSAGES[e.code];
+  if (e instanceof Error && e.message) return e.message;
   return MESSAGES.Unknown;
 }

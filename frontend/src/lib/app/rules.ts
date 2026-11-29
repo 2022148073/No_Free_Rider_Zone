@@ -21,9 +21,25 @@ export function paidCount(p: Project): number {
   return p.members.filter((m) => m.paid).length;
 }
 
-/** 전체 보증금 풀 = 1인 보증금 × 입금한 인원 */
+/** 전체 보증금 풀 = 1인 보증금 × 입금한 인원. 서비스 모드는 온체인 값 (확정 풀, 확정 전에는 실제 입금 합계) */
 export function poolUnits(p: Project): number {
+  if (p.chain) return Number(chainPool(p.chain));
   return p.depositUnits * paidCount(p);
+}
+
+// ---------- 서비스 모드: 온체인 기록 기준 금액 (lamports bigint로 계산, 표시할 때만 number) ----------
+
+function chainPool(c: NonNullable<Project["chain"]>): bigint {
+  const pool = BigInt(c.pool);
+  return pool > 0n ? pool : c.members.reduce((s, m) => s + BigInt(m.deposited), 0n);
+}
+
+/** 온체인 태스크 금액: 완료 = 실제 환급액, 그 밖 = pool × points / 100 (내림, 온체인 task_value와 같은 식) */
+function chainTaskValues(p: Project, c: NonNullable<Project["chain"]>): Record<string, number> {
+  const pool = chainPool(c);
+  return Object.fromEntries(
+    p.tasks.map((t) => [t.id, Number(t.chain && t.chain.status === "Done" ? BigInt(t.chain.refunded) : (pool * BigInt(t.points)) / 100n)]),
+  );
 }
 
 export function totalPoints(tasks: Task[]): number {
@@ -32,6 +48,7 @@ export function totalPoints(tasks: Task[]): number {
 
 /** 태스크별 금액 = 풀 × 포인트 비율. 최대 잔여 방식으로 합계가 풀과 정확히 같다 */
 export function taskValues(p: Project): Record<string, number> {
+  if (p.chain) return chainTaskValues(p, p.chain);
   const pool = poolUnits(p);
   const total = totalPoints(p.tasks);
   const out: Record<string, number> = {};
@@ -185,6 +202,7 @@ export function originalOwner(t: Task): string | null {
  * - 모든 멤버의 final 합계 = 풀.
  */
 export function settlementResults(p: Project): MemberResult[] {
+  if (p.chain) return chainSettlement(p, p.chain);
   const values = taskValues(p);
   const results: MemberResult[] = p.members.map((m) => {
     const own = p.tasks.filter((t) => originalOwner(t) === m.wallet);
@@ -364,4 +382,42 @@ export function filterGroup(status: Project["status"]): "In progress" | "Recruit
   if (status === "recruiting") return "Recruiting";
   if (status === "settled") return "Done";
   return "In progress";
+}
+
+/**
+ * 서비스 모드 정산: 온체인 기록을 그대로 쓴다.
+ * - 환급·인수 보상 = 완료된 Task의 refunded (현재 담당자에게 지급됨)
+ * - 정산금 = 수령했으면 member.settlement, 아니면 예상 몫 floor(정산 풀 / 수령 대상 수). 마지막 수령자가 나머지를 받는다.
+ * - 수령 대상 = 자기 태스크를 모두 직접 끝낸 멤버 (없으면 전원). 정산 전에는 현재 기록으로 예상한다.
+ */
+function chainSettlement(p: Project, c: NonNullable<Project["chain"]>): MemberResult[] {
+  const settled = c.status === "settled";
+  const pool = settled ? BigInt(c.settlementPool) : chainPool(c) - BigInt(c.paidOut);
+  const completers = c.members.filter((m) => m.points > 0 && m.donePoints === m.points);
+  const settleAll = settled ? c.settleAll : completers.length === 0;
+  const eligible = new Set((settleAll ? c.members : completers).map((m) => m.wallet));
+  const share = eligible.size ? pool / BigInt(eligible.size) : 0n;
+  const name = (w: string) => p.members.find((m) => m.wallet === w)?.name ?? shortWallet(w);
+  const refunded = (t: Task) => BigInt(t.chain?.refunded ?? "0");
+
+  return c.members.map((m) => {
+    const done = p.tasks.filter((t) => t.status === "done" && t.assignee === m.wallet);
+    const own = done.filter((t) => !t.originalAssignee || t.originalAssignee === m.wallet);
+    const takeovers = done.filter((t) => t.originalAssignee && t.originalAssignee !== m.wallet);
+    const refund = own.reduce((s, t) => s + refunded(t), 0n);
+    const takeover = takeovers.reduce((s, t) => s + refunded(t), 0n);
+    const redistributed = m.claimed ? BigInt(m.settlement) : eligible.has(m.wallet) ? share : 0n;
+    return {
+      wallet: m.wallet,
+      name: name(m.wallet),
+      ownPoints: m.points,
+      ownDonePoints: m.donePoints,
+      takeoverPoints: totalPoints(takeovers),
+      completion: m.points ? m.donePoints / m.points : 0,
+      refund: Number(refund),
+      takeover: Number(takeover),
+      redistributed: Number(redistributed),
+      final: Number(refund + takeover + redistributed),
+    };
+  });
 }

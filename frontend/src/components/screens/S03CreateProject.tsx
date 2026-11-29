@@ -8,7 +8,7 @@ import { useLayoutEffect, useState } from "react";
 import { Dialog } from "@/components/ui/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { btn, cn, input, label } from "@/components/ui/styles";
-import { actions, DEFAULT_DEPOSIT_UNITS, isServiceSession, parseUsdc, routes, usdc, type Project } from "@/lib/app";
+import { actions, DEFAULT_DEPOSIT_UNITS, isServiceSession, parseSolDeposit, parseUsdc, routes, usdc, type Project } from "@/lib/app";
 
 /** 만든 프로젝트 + 공유할 초대 링크 (서비스 모드는 서버가 발급한 실제 링크) */
 type Created = { project: Project; link: string };
@@ -35,20 +35,26 @@ export function S03CreateProject() {
 function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (c: Created) => void }) {
   const [name, setName] = useState("");
   const [deadlineDays, setDeadlineDays] = useState(7);
-  const [deposit, setDeposit] = useState(String(DEFAULT_DEPOSIT_UNITS / 1_000_000));
+  const service = isServiceSession();
+  // 서비스 모드는 SOL(lamports bigint), 데모는 USDC
+  const [deposit, setDeposit] = useState(service ? "0.1" : String(DEFAULT_DEPOSIT_UNITS / 1_000_000));
   const [size, setSize] = useState(4);
   const [windowHours, setWindowHours] = useState(48);
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const depositUnits = parseUsdc(deposit);
+  const depositLamports = service ? parseSolDeposit(deposit) : null;
+  /** 표시·요약용 (서비스 모드는 lamports를 number로: 표시 전용) */
+  const depositUnits = service ? (depositLamports === null ? null : Number(depositLamports)) : parseUsdc(deposit);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return setError("Enter a project name.");
-    if (depositUnits === null || depositUnits < 10_000) return setError("Enter a deposit of at least 0.01 USDC (up to 2 decimals).");
-    const input = { name, description, depositUnits, teamSize: size, deadlineDays, depositWindowHours: windowHours };
+    if (service && depositLamports === null) return setError("Enter a deposit of at least 0.01 SOL (up to 9 decimals).");
+    if (!service && (depositUnits === null || depositUnits < 10_000)) return setError("Enter a deposit of at least 0.01 USDC (up to 2 decimals).");
+    if (depositUnits === null) return;
+    const input = { name, description, depositUnits, depositLamports: depositLamports ?? undefined, teamSize: size, deadlineDays, depositWindowHours: windowHours };
     if (!isServiceSession()) {
       const project = actions.createProject(input);
       onCreated({ project, link: `https://nofreerider.zone/join/${project.inviteCode}` });
@@ -109,7 +115,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
                 </label>
                 <div className={cn(input, "flex items-center gap-1.5 bg-panel py-0")}>
                   <input id="deposit" inputMode="decimal" required value={deposit} onChange={(e) => setDeposit(e.target.value)} className="min-h-10 w-full min-w-0 bg-transparent outline-none" />
-                  <span className="text-[11px] text-ink-muted">USDC</span>
+                  <span className="text-[11px] text-ink-muted">{service ? "SOL" : "USDC"}</span>
                 </div>
               </div>
               <div>
@@ -216,7 +222,7 @@ function CreatedDialog({ project, link, onClose, onOpen }: { project: Project; l
       <input readOnly value={link} aria-label="Invite link" className={cn(input, "my-3")} onFocus={(e) => e.target.select()} />
       <p className="text-xs text-ink-dim">
         {isServiceSession()
-          ? "Saved as a draft · the on-chain deposit transaction is not connected yet. The link works for 72 hours."
+          ? "Your deposit was sent with the create transaction. If it failed, retry from the waiting room. The link works for 72 hours."
           : "Mock project · no wallet transaction or real invitation was created."}
       </p>
       {copied === "failed" && <p className="mt-2 text-xs text-warning-ink">Copy unavailable. Select the link to copy it manually.</p>}
