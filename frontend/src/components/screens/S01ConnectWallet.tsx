@@ -5,6 +5,7 @@
 // - "Explore with a demo wallet": 지갑 없이 목업 세션 (NEXT_PUBLIC_DEMO_WALLET=false면 숨김)
 // 화면 데이터는 아직 목업이라, 어떤 지갑으로 연결해도 데이터상 "나"는 시드의 Minji다 (frontend/CLAUDE.md).
 
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -57,6 +58,7 @@ export function S01ConnectWallet() {
   return (
     <div className="space-bg relative grid min-h-dvh place-items-center overflow-hidden p-6">
       <section aria-labelledby="brand-title" className="relative w-[min(100%,480px)] rounded-[14px] border border-line-strong bg-card/95 px-[42px] pb-11 pt-[52px] text-center shadow-2xl max-[460px]:px-6 max-[460px]:pb-7 max-[460px]:pt-9">
+        <Image src="/logo.png" alt="" width={88} height={88} priority className="mx-auto mb-5 size-[88px] rounded-[20px] shadow-lg max-[460px]:size-[72px] max-[460px]:rounded-2xl" />
         <h1 id="brand-title" className="text-[29px] font-bold leading-tight tracking-tight max-[460px]:text-[25px]">
           No Free Rider Zone
         </h1>
