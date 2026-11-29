@@ -30,7 +30,8 @@ export interface Member extends Person {
 }
 
 /** recruiting(S5) → agreement(S7~S9) → signing(S10) → active(S11~S13) → cleanup(S14) → settled(S15~S16) */
-export type ProjectStatus = "recruiting" | "agreement" | "signing" | "active" | "cleanup" | "settled";
+/** cancelled: 서비스 모드에서 시작 전 취소됨 (보증금 반환) */
+export type ProjectStatus = "recruiting" | "agreement" | "signing" | "active" | "cleanup" | "settled" | "cancelled";
 export type TaskStatus = "ready" | "progress" | "review" | "done";
 
 export interface Submission {
@@ -233,4 +234,6 @@ export interface PendingCreate {
   /** 입금 기간·작업 기간 (초). 보낼 때 현재 시각에 더한다 */
   windowSecs: number;
   durationSecs: number;
+  /** 정리 기간 (초). 없으면 2일 */
+  cleanupSecs?: number;
 }

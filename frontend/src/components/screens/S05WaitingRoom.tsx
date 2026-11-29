@@ -9,17 +9,18 @@ import { useState } from "react";
 import { Breadcrumb, ProjectGate } from "@/components/project/ProjectGate";
 import { DemoBar } from "@/components/ui/Badges";
 import { btn, card, cn } from "@/components/ui/styles";
+import { CancelNotice } from "@/components/project/CancelNotice";
 import { actions, countdown, inviteUrl, isServiceSession, ME, paidCount, poolUnits, routes, usdc, useNow, type Project } from "@/lib/app";
 
 export function S05WaitingRoom() {
-  return <ProjectGate allowed={["recruiting"]}>{(p) => <WaitingRoom project={p} />}</ProjectGate>;
+  return <ProjectGate allowed={["recruiting", "cancelled"]}>{(p) => <WaitingRoom project={p} />}</ProjectGate>;
 }
 
 function WaitingRoom({ project: p }: { project: Project }) {
   const router = useRouter();
   const now = useNow();
   const [copy, setCopy] = useState<"idle" | "done" | "failed">("idle");
-  const ready = p.members.length === p.teamSize && p.members.every((m) => m.paid);
+  const ready = p.status === "recruiting" && p.members.length === p.teamSize && p.members.every((m) => m.paid);
   const me = p.members.find((m) => m.wallet === ME.wallet);
   const service = isServiceSession();
   // 서비스 모드는 서버가 발급한 실제 초대 링크 (팀장 브라우저에만 코드가 있다)
@@ -49,7 +50,8 @@ function WaitingRoom({ project: p }: { project: Project }) {
       <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-stretch gap-5 max-[1000px]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] max-[1000px]:gap-3.5 max-[760px]:grid-cols-1">
         <div className="flex min-w-0 flex-col gap-4">
           <article className={cn(card, "flex min-h-[320px] flex-1 flex-col p-[22px] max-[760px]:min-h-0")}>
-            {service && <ChainNotice project={p} paid={!!me?.paid} />}
+            <CancelNotice project={p} />
+            {service && p.status !== "cancelled" && <ChainNotice project={p} paid={!!me?.paid} />}
             <h3 className="mb-1.5 text-xl font-bold">{ready ? "Ready to write your agreement" : "Waiting for all deposits"}</h3>
             <p className="mb-5 text-[13px] text-ink-muted">
               {ready ? `All ${p.teamSize} teammates have paid.` : `${paidCount(p)} of ${p.teamSize} teammates have paid.`} Total pool: {usdc(poolUnits(p))}.

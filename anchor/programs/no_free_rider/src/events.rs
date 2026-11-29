@@ -114,3 +114,17 @@ pub struct SettlementClaimed {
     pub member: Pubkey,
     pub amount: u64,
 }
+
+#[event]
+pub struct ProjectCancelled {
+    pub project: Pubkey,
+    /// 반환할 보증금 총액 (Recruiting이면 취소 시점의 실제 예치 합계로 고정)
+    pub pool: u64,
+}
+
+#[event]
+pub struct DepositWithdrawn {
+    pub project: Pubkey,
+    pub member: Pubkey,
+    pub amount: u64,
+}

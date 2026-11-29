@@ -41,9 +41,31 @@ pub fn settlement_share(settlement_pool: u64, recipients: u8, claimed_recipients
     }
 }
 
+/// 취소 조건 (시작 전에만):
+/// - 모집 중 정원 미달로 입금 마감이 지남 (now > deposit_deadline. 입금은 now <= deposit_deadline까지 가능)
+/// - Recruiting·Agreement·Signing에서 작업 마감이 지남 (정원은 찼지만 멤버 확정·합의가 끝나지 않음)
+pub fn can_cancel(pre_start: bool, recruiting: bool, members: usize, team_size: u8, now: i64, deposit_deadline: i64, deadline: i64) -> bool {
+    pre_start && ((recruiting && members < team_size as usize && now > deposit_deadline) || now >= deadline)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_only_before_start_after_deadlines() {
+        // 정원 미달: 입금 마감 전 불가, 후 가능
+        assert!(!can_cancel(true, true, 1, 3, 100, 100, 500));
+        assert!(can_cancel(true, true, 1, 3, 101, 100, 500));
+        // 정원 충족 모집 중: 작업 마감 전 불가, 후 가능 (팀장이 확정하지 않은 경우)
+        assert!(!can_cancel(true, true, 3, 3, 200, 100, 500));
+        assert!(can_cancel(true, true, 3, 3, 500, 100, 500));
+        // Agreement·Signing: 작업 마감 후에만
+        assert!(!can_cancel(true, false, 3, 3, 499, 100, 500));
+        assert!(can_cancel(true, false, 3, 3, 500, 100, 500));
+        // 시작 후(Active 이후)는 언제든 불가
+        assert!(!can_cancel(false, false, 3, 3, 10_000, 100, 500));
+    }
 
     #[test]
     fn approvals_need_two_thirds_of_others() {

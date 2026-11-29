@@ -1,5 +1,5 @@
 {
-  "address": "JCLEuVdKYJhWCgpbRYhN1NLpKaJvFdZRi5zxM5Ma7KGp",
+  "address": "2JH4JB1CAhBg664KYX74HMwJpjK8sUsaTU3Rvy52tthK",
   "metadata": {
     "name": "no_free_rider",
     "version": "0.1.0",
@@ -7,6 +7,30 @@
     "description": "No Free Rider Zone: team project deposit escrow"
   },
   "instructions": [
+    {
+      "name": "cancel_project",
+      "discriminator": [
+        104,
+        149,
+        3,
+        136,
+        160,
+        3,
+        13,
+        132
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "project",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
     {
       "name": "claim_settlement",
       "discriminator": [
@@ -587,6 +611,31 @@
           }
         }
       ]
+    },
+    {
+      "name": "withdraw_deposit",
+      "discriminator": [
+        197,
+        59,
+        182,
+        208,
+        73,
+        187,
+        119,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "member",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "project",
+          "writable": true
+        }
+      ],
+      "args": []
     }
   ],
   "accounts": [
@@ -671,6 +720,19 @@
       ]
     },
     {
+      "name": "DepositWithdrawn",
+      "discriminator": [
+        152,
+        139,
+        194,
+        204,
+        237,
+        235,
+        26,
+        134
+      ]
+    },
+    {
       "name": "MemberJoined",
       "discriminator": [
         156,
@@ -694,6 +756,19 @@
         187,
         153,
         79
+      ]
+    },
+    {
+      "name": "ProjectCancelled",
+      "discriminator": [
+        243,
+        51,
+        59,
+        74,
+        192,
+        234,
+        193,
+        146
       ]
     },
     {
@@ -969,6 +1044,11 @@
       "code": 6030,
       "name": "MathOverflow",
       "msg": "Math overflow"
+    },
+    {
+      "code": 6031,
+      "name": "NotCancellable",
+      "msg": "Project cannot be cancelled: it has started or its deadline has not passed"
     }
   ],
   "types": [
@@ -1050,6 +1130,26 @@
           {
             "name": "cleanup_ends_at",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DepositWithdrawn",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "project",
+            "type": "pubkey"
+          },
+          {
+            "name": "member",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
           }
         ]
       }
@@ -1329,6 +1429,25 @@
       }
     },
     {
+      "name": "ProjectCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "project",
+            "type": "pubkey"
+          },
+          {
+            "name": "pool",
+            "docs": [
+              "반환할 보증금 총액 (Recruiting이면 취소 시점의 실제 예치 합계로 고정)"
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
       "name": "ProjectCreated",
       "type": {
         "kind": "struct",
@@ -1423,6 +1542,9 @@
           },
           {
             "name": "Settled"
+          },
+          {
+            "name": "Cancelled"
           }
         ]
       }

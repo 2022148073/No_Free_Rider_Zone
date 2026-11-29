@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { CancelNotice } from "@/components/project/CancelNotice";
 import { Breadcrumb, ProjectGate } from "@/components/project/ProjectGate";
 import { TaskEditDialog } from "@/components/task/TaskEditDialog";
 import { Dialog, DialogTitle } from "@/components/ui/Dialog";
@@ -46,6 +47,7 @@ function Editor({ project: p }: { project: Project }) {
   return (
     <section aria-labelledby="editor-title">
       <Breadcrumb project={p} />
+      <CancelNotice project={p} />
       <div className="mb-[22px] flex flex-wrap items-center justify-between gap-5">
         <h2 id="editor-title" className="text-[28px] font-bold tracking-tight max-[1100px]:text-2xl">
           Team agreement editor

@@ -37,6 +37,7 @@ const PROJECT_TONE: Record<ProjectStatus, string> = {
   active: "bg-brand-soft text-brand-ink",
   cleanup: "bg-warning-soft text-warning-ink",
   settled: "bg-success-soft text-success-ink",
+  cancelled: "bg-warning-soft text-warning-ink",
 };
 
 export function ProjectStatusPill({ status }: { status: ProjectStatus }) {

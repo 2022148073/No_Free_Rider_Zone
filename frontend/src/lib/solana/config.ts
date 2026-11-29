@@ -3,7 +3,7 @@
 
 export const CLUSTER = process.env.NEXT_PUBLIC_CLUSTER ?? "devnet";
 export const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL ?? "https://api.devnet.solana.com";
-export const PROGRAM_ID = process.env.NEXT_PUBLIC_PROGRAM_ID ?? "JCLEuVdKYJhWCgpbRYhN1NLpKaJvFdZRi5zxM5Ma7KGp";
+export const PROGRAM_ID = process.env.NEXT_PUBLIC_PROGRAM_ID ?? "2JH4JB1CAhBg664KYX74HMwJpjK8sUsaTU3Rvy52tthK";
 /** true면 데이터(api)만 목업. 지갑 연결은 항상 실제 지갑 */
 export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true";
 

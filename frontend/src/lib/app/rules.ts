@@ -374,13 +374,14 @@ export function statusLabel(status: Project["status"]): string {
     active: "In progress",
     cleanup: "Cleanup period",
     settled: "Done",
+    cancelled: "Cancelled",
   }[status];
 }
 
 /** 사이드바 필터 분류 */
 export function filterGroup(status: Project["status"]): "In progress" | "Recruiting" | "Done" {
   if (status === "recruiting") return "Recruiting";
-  if (status === "settled") return "Done";
+  if (status === "settled" || status === "cancelled") return "Done";
   return "In progress";
 }
 
@@ -420,4 +421,20 @@ function chainSettlement(p: Project, c: NonNullable<Project["chain"]>): MemberRe
       final: Number(refund + takeover + redistributed),
     };
   });
+}
+
+// ---------- 시작 전 취소·보증금 반환 (서비스 모드, 온체인 cancel_project 조건과 같다) ----------
+
+/** 시작 전이고 마감 조건이 지났는지: 정원 미달로 입금 마감이 지남, 또는 Recruiting·Agreement·Signing에서 작업 마감이 지남 */
+export function canCancel(p: Project, now: number): boolean {
+  const c = p.chain;
+  if (!c || !["recruiting", "agreement", "signing"].includes(c.status)) return false;
+  const shortfall = c.status === "recruiting" && c.members.length < c.teamSize && now > p.depositDeadline;
+  return shortfall || now >= p.deadline;
+}
+
+/** 이 지갑이 돌려받을 보증금이 남았는지 (예치했고 아직 반환받지 않음) */
+export function depositOwed(p: Project, wallet: string): boolean {
+  const m = p.chain?.members.find((x) => x.wallet === wallet);
+  return !!m && BigInt(m.deposited) > 0n && !m.claimed;
 }

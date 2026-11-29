@@ -11,7 +11,7 @@ import { api, ApiError } from "../backend/client";
 import type { ProjectDetailDto } from "../backend/types";
 import { errorMessage, NfrzError } from "../solana/errors";
 import { agreementHashFromChain } from "../solana/hash";
-import type { NfrzApi, ProjectView, TaskView } from "../solana/types";
+import { NFR_LIMITS, type NfrzApi, type ProjectView, type TaskView } from "../solana/types";
 import { setAmountUnit, slugify, toDateInput, USDC } from "./format";
 import {
   approvalCount,
@@ -440,6 +440,11 @@ async function saveTaskOnChain(id: string, task: Task, label: string) {
     throw new NfrzError("NotMember");
   }
   if (!Number.isInteger(task.points) || task.points < 1 || task.points > 100) throw new NfrzError("PointsOutOfRange");
+  const isNew = !p!.tasks.find((t) => t.id === task.id)?.chain;
+  if (isNew && p!.chain!.taskCount >= NFR_LIMITS.maxTasks) {
+    notify(`This project already created ${NFR_LIMITS.maxTasks} tasks on-chain (deleted ones count too). No more tasks can be added.`);
+    throw new NfrzError("TooManyTasks");
+  }
   // 화면에는 바로 보여 준다 (온체인 전이면 담당자·포인트는 이 브라우저의 입력값)
   updateProject(id, (q) => {
     const i = q.tasks.findIndex((t) => t.id === task.id);
@@ -491,7 +496,7 @@ const onchain = {
         teamSize: pc.teamSize,
         depositDeadline: now + pc.windowSecs,
         deadline: now + pc.durationSecs,
-        cleanupPeriodSecs: CLEANUP_SECS,
+        cleanupPeriodSecs: pc.cleanupSecs ?? CLEANUP_SECS,
       });
       if (res.address !== d.projectPda) notify("Warning: on-chain project address differs from the server record.");
       notify("Project created on-chain.");
@@ -532,7 +537,15 @@ const onchain = {
   async applyDraft(id: string) {
     const p = findProject(id);
     const draft = p?.draft;
-    if (!p || !draft || p.status !== "agreement") return;
+    if (!p || !draft || p.status !== "agreement" || !p.chain) return;
+    // 온체인 task_count는 삭제해도 줄지 않는다 → 기존 태스크를 지우기 전에 누적 한도를 먼저 확인
+    const after = p.chain.taskCount + draft.tasks.length;
+    if (after > NFR_LIMITS.maxTasks) {
+      notify(
+        `Can't apply this draft: the project has used ${p.chain.taskCount} of ${NFR_LIMITS.maxTasks} on-chain task slots (deleted tasks count too), and the draft needs ${draft.tasks.length} more. Edit the existing tasks instead.`,
+      );
+      return;
+    }
     try {
       for (const t of p.tasks) await removeTaskEverywhere(id, t);
       for (const [i, t] of draft.tasks.entries()) await saveTaskOnChain(id, t, `Add task ${i + 1}/${draft.tasks.length}`);
@@ -620,6 +633,17 @@ const onchain = {
     await sendTx(label, () => run(pda)).finally(() => refreshProject(id).catch(() => {}));
   },
 
+  /** 시작 전 취소·보증금 반환. 아직 취소되지 않았으면 같은 트랜잭션에서 cancel_project → withdraw_deposit */
+  async cancelAndWithdraw(id: string) {
+    const p = findProject(id);
+    const pda = onChainPda(p);
+    const me = p!.chain!.members.find((m) => m.wallet === ME.wallet);
+    const owed = !!me && BigInt(me.deposited) > 0n && !me.claimed;
+    const cancelled = p!.status === "cancelled";
+    const run = owed ? () => chain().withdrawDeposit(pda, !cancelled) : () => chain().cancelProject(pda);
+    await sendTx(owed ? (cancelled ? "Withdraw deposit" : "Cancel & withdraw deposit") : "Cancel project", run).finally(() => refreshProject(id).catch(() => {}));
+  },
+
   async takeOver(id: string, taskId: string) {
     const t = findProject(id)?.tasks.find((x) => x.id === taskId);
     if (!t?.chain) throw new NfrzError("NotFound", "This task is not on-chain.");
@@ -636,6 +660,8 @@ export interface CreateProjectInput {
   depositWindowHours: number;
   /** 서비스 모드: 1인 보증금 (lamports). 있으면 depositUnits 대신 쓴다 */
   depositLamports?: bigint;
+  /** 서비스 모드 시연용 시간(초). 있으면 일·시간 단위 대신 쓴다 (실제 온체인 시간 검증을 그대로 받는다) */
+  demoTiming?: { depositSecs: number; deadlineSecs: number; cleanupSecs: number };
 }
 
 export const actions = {
@@ -723,6 +749,11 @@ export const actions = {
     fire(onchain.createOnChain(id));
   },
 
+  /** S5·S7·S10 (서비스 모드): 시작 전 마감이 지난 프로젝트 취소 + 내 보증금 반환 */
+  cancelAndWithdraw(id: string) {
+    fire(onchain.cancelAndWithdraw(id));
+  },
+
   /** S5 (서비스 모드): 보증금을 넣고 온체인 멤버로 참여 */
   deposit(id: string) {
     fire(onchain.deposit(id));
@@ -761,7 +792,13 @@ export const actions = {
     update((s) => {
       s.pendingCreates = {
         ...s.pendingCreates,
-        [dto.id]: { depositLamports: lamports.toString(), teamSize: input.teamSize, windowSecs: input.depositWindowHours * 3600, durationSecs: input.deadlineDays * 86_400 },
+        [dto.id]: {
+          depositLamports: lamports.toString(),
+          teamSize: input.teamSize,
+          windowSecs: input.demoTiming?.depositSecs ?? input.depositWindowHours * 3600,
+          durationSecs: input.demoTiming?.deadlineSecs ?? input.deadlineDays * 86_400,
+          cleanupSecs: input.demoTiming?.cleanupSecs,
+        },
       };
     });
     await refreshProject(dto.id);

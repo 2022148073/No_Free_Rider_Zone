@@ -132,6 +132,105 @@ fn claim(env: &mut Env, who: &Keypair, project: Pk) -> Result<(), String> {
     env.send(who, data, metas)
 }
 
+fn cancel(env: &mut Env, who: &Keypair, project: Pk) -> Result<(), String> {
+    clock_call(env, who, project, no_free_rider::instruction::CancelProject {}.data())
+}
+
+fn withdraw(env: &mut Env, who: &Keypair, project: Pk) -> Result<(), String> {
+    let data = no_free_rider::instruction::WithdrawDeposit {}.data();
+    let metas = no_free_rider::accounts::ClaimSettlement { member: pk(&who.pubkey()), project }.to_account_metas(None);
+    env.send(who, data, metas)
+}
+
+fn join(env: &mut Env, who: &Keypair, project: Pk) -> Result<(), String> {
+    let metas = no_free_rider::accounts::JoinProject { member: pk(&who.pubkey()), project, system_program: system_program() }.to_account_metas(None);
+    env.send(who, no_free_rider::instruction::JoinProject {}.data(), metas)
+}
+
+/// 프로젝트 생성 (입금 마감·작업 마감은 현재 시각 기준 초)
+fn create(env: &mut Env, leader: &Keypair, id: u64, team_size: u8, deposit_in: i64, deadline_in: i64) -> Pk {
+    let now = env.now();
+    let project = project_pda(&pk(&leader.pubkey()), id);
+    let data = no_free_rider::instruction::CreateProject {
+        project_id: id,
+        meta_hash: [1; 32],
+        deposit_lamports: DEPOSIT,
+        team_size,
+        deposit_deadline: now + deposit_in,
+        deadline: now + deadline_in,
+        cleanup_period: 60,
+    }
+    .data();
+    let metas = no_free_rider::accounts::CreateProject { leader: pk(&leader.pubkey()), project, system_program: system_program() }.to_account_metas(None);
+    env.send(leader, data, metas).unwrap();
+    project
+}
+
+/// 반환이 끝나면 금고에는 rent-exempt 최소액만 남고, 반환 합계 = 예치 합계
+fn assert_vault_emptied(env: &Env, project: Pk, deposits: u64) {
+    let p = env.project(&project);
+    assert_eq!((p.pool, p.paid_out), (deposits, deposits));
+    let vault = env.svm.get_account(&addr(&project)).unwrap();
+    assert_eq!(vault.lamports, env.svm.minimum_balance_for_rent_exemption(vault.data.len()));
+}
+
+#[test]
+fn recruiting_shortfall_cancel_and_withdraw() {
+    let mut env = Env::new();
+    let [a, b, c, x] = [env.user(), env.user(), env.user(), env.user()];
+    let project = create(&mut env, &a, 2, 3, 100, 1_000);
+    join(&mut env, &b, project).unwrap();
+
+    // 입금 마감 전에는 취소 불가, 취소 전에는 반환 불가
+    expect_err(cancel(&mut env, &x, project), NfrError::NotCancellable);
+    expect_err(withdraw(&mut env, &b, project), NfrError::InvalidStatus);
+
+    // 정원 미달로 입금 마감이 지나면 팀장이 아니어도(외부인도) 취소할 수 있다
+    env.warp(101);
+    cancel(&mut env, &x, project).unwrap();
+    let p = env.project(&project);
+    assert_eq!((p.status, p.pool), (ProjectStatus::Cancelled, 2 * DEPOSIT)); // 모집 중 미확정 풀 → 실제 예치 합계로 고정
+    expect_err(cancel(&mut env, &x, project), NfrError::NotCancellable);
+    expect_err(join(&mut env, &c, project), NfrError::InvalidStatus); // 취소 후 참여 차단
+
+    // 예치자만, 한 번만, 예치액만큼
+    expect_err(withdraw(&mut env, &x, project), NfrError::NotMember);
+    let before = env.balance(&b.pubkey());
+    withdraw(&mut env, &b, project).unwrap();
+    assert_eq!(env.balance(&b.pubkey()) - before, DEPOSIT - 5_000); // 수수료 5000 lamports
+    expect_err(withdraw(&mut env, &b, project), NfrError::AlreadyClaimed);
+    withdraw(&mut env, &a, project).unwrap();
+    assert_vault_emptied(&env, project, 2 * DEPOSIT);
+}
+
+#[test]
+fn signing_expired_cancel_and_withdraw() {
+    let mut env = Env::new();
+    let [a, b] = [env.user(), env.user()];
+    let (ak, bk) = (pk(&a.pubkey()), pk(&b.pubkey()));
+    let project = create(&mut env, &a, 3, 2, 100, 1_000);
+    join(&mut env, &b, project).unwrap();
+    let metas = no_free_rider::accounts::LockMembers { leader: ak, project }.to_account_metas(None);
+    env.send(&a, no_free_rider::instruction::LockMembers {}.data(), metas).unwrap();
+    for (i, who) in [ak, bk].iter().enumerate() {
+        let data = no_free_rider::instruction::CreateTask { assignee: *who, points: 50, content_hash: [i as u8; 32] }.data();
+        let metas = no_free_rider::accounts::CreateTask { author: ak, project, task: task_pda(&project, i as u32), system_program: system_program() }.to_account_metas(None);
+        env.send(&a, data, metas).unwrap();
+    }
+    member_call(&mut env, &a, project, no_free_rider::instruction::ProposeAgreement { agreement_hash: [9; 32] }.data()).unwrap();
+    assert_eq!(env.project(&project).status, ProjectStatus::Signing);
+
+    // 작업 마감 전에는 취소 불가 → 마감이 지나도 서명이 끝나지 않았으면 취소·반환
+    expect_err(cancel(&mut env, &b, project), NfrError::NotCancellable);
+    env.warp(1_000);
+    cancel(&mut env, &b, project).unwrap();
+    expect_err(member_call(&mut env, &b, project, no_free_rider::instruction::SignAgreement { agreement_hash: [9; 32] }.data()), NfrError::InvalidStatus);
+    withdraw(&mut env, &a, project).unwrap();
+    withdraw(&mut env, &b, project).unwrap();
+    assert_eq!(env.project(&project).members.iter().map(|m| m.refunded).sum::<u64>(), 2 * DEPOSIT);
+    assert_vault_emptied(&env, project, 2 * DEPOSIT);
+}
+
 #[test]
 fn deposit_approve_refund_takeover_settle() {
     let mut env = Env::new();
@@ -219,6 +318,8 @@ fn deposit_approve_refund_takeover_settle() {
     let metas_err = clock_call(&mut env, &a, project, no_free_rider::instruction::EndWorkPeriod {}.data());
     expect_err(metas_err, NfrError::DeadlineNotReached);
     env.warp(1_001);
+    // 진행 중(Active) 프로젝트는 마감이 지나도 취소할 수 없다
+    expect_err(cancel(&mut env, &d, project), NfrError::NotCancellable);
     clock_call(&mut env, &a, project, no_free_rider::instruction::EndWorkPeriod {}.data()).unwrap();
     let metas = no_free_rider::accounts::TakeOverTask { member: bk, project, task: tasks[3] }.to_account_metas(None);
     env.send(&b, no_free_rider::instruction::TakeOverTask {}.data(), metas).unwrap();
