@@ -4,8 +4,11 @@
 
 Built on Solana (devnet) with an Anchor program, a Next.js app that doubles as the API server, Supabase PostgreSQL for off-chain content, and an LLM (NVIDIA NIM) that drafts the task plan.
 
+**Live demo: [no-free-rider-zone.vercel.app](https://no-free-rider-zone.vercel.app)** (use a wallet set to devnet, or *Explore without a wallet*)
+
 | | |
 |---|---|
+| App | [https://no-free-rider-zone.vercel.app](https://no-free-rider-zone.vercel.app) (Vercel) |
 | Network | Solana **devnet** |
 | Program ID | [`2JH4JB1CAhBg664KYX74HMwJpjK8sUsaTU3Rvy52tthK`](https://explorer.solana.com/address/2JH4JB1CAhBg664KYX74HMwJpjK8sUsaTU3Rvy52tthK?cluster=devnet) |
 | Interface | v0.3 — [docs/INTERFACE.md](docs/INTERFACE.md) |
